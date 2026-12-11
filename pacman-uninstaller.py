@@ -1084,8 +1084,9 @@ class Uninstaller(QMainWindow):
         self.setWindowTitle("Pacman 卸载器")
         self.settings = QSettings("pacman-uninstaller", "ui")
         available = QApplication.primaryScreen().availableGeometry()
-        self.resize(min(px(1180), int(available.width() * 0.94)),
-                    min(px(780), int(available.height() * 0.92)))
+        # 默认窗口别铺满屏幕：1080p 上约 1114×713（约屏幕的 58% × 66%）
+        self.resize(min(px(1000), int(available.width() * 0.58)),
+                    min(px(650), int(available.height() * 0.66)))
         self.setMinimumSize(min(px(620), int(available.width() * 0.8)),
                             min(px(400), int(available.height() * 0.7)))
         self.packages = {}
@@ -1180,7 +1181,7 @@ class Uninstaller(QMainWindow):
         self.details.setStyleSheet(
             "QTextBrowser { padding: %dpx %dpx; }" % (px(6), px(10)))
         splitter.addWidget(self.details)
-        splitter.setSizes([px(470), px(210)])
+        splitter.setSizes([px(430), px(190)])
 
         # ---- 底部操作区
         options = QHBoxLayout()
@@ -1434,8 +1435,14 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 布局
 
+    LAYOUT_VERSION = 2
+
     def restore_layout(self):
-        geometry = self.settings.value("geometry")
+        try:
+            stored_version = int(self.settings.value("ui_version", 0) or 0)
+        except (TypeError, ValueError):
+            stored_version = 0
+        geometry = self.settings.value("geometry") if stored_version >= self.LAYOUT_VERSION else None
         if geometry is not None:
             self.restoreGeometry(geometry)
             available = QApplication.primaryScreen().availableGeometry()
@@ -1458,15 +1465,16 @@ class Uninstaller(QMainWindow):
                     pass
 
     def save_layout(self):
+        self.settings.setValue("ui_version", self.LAYOUT_VERSION)
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("splitter", self.splitter.sizes())
         self.settings.setValue("columns", [self.table.columnWidth(c) for c in range(len(HEADERS))])
 
     def apply_responsive(self, width):
         """窄窗口下先隐藏次要列，保证包名/描述不被挤没。"""
-        self.table.setColumnHidden(COL_DATE, width < px(1000))
-        self.table.setColumnHidden(COL_KIND, width < px(880))
-        self.table.setColumnHidden(COL_VERSION, width < px(740))
+        self.table.setColumnHidden(COL_DATE, width < px(920))
+        self.table.setColumnHidden(COL_KIND, width < px(780))
+        self.table.setColumnHidden(COL_VERSION, width < px(680))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
