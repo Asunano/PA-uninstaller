@@ -1,0 +1,90 @@
+# Pacman 卸载器
+
+CachyOS / Arch 上用来**图形化卸载已安装软件包**的小工具，交互参照 HiBit Uninstaller / Geek Uninstaller：
+带图标的包列表、可排序列、右键菜单、详情面板、强制卸载、卸载后的残留扫描。
+
+底层仍然是 `pacman`，只是把「查哪些包装了、多大、装在哪、被谁依赖、删完有什么残留」变成能点的事。
+
+## 用法
+
+```bash
+./install.sh          # 装到 ~/.local/bin + 应用菜单（不需要 root）
+pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
+```
+
+| 操作 | 说明 |
+|---|---|
+| 搜索框 | 关键词空格分隔，匹配包名或描述（`Ctrl+F` 聚焦） |
+| 下拉筛选 | **桌面应用（默认，GUI 程序）** / 全部包（含 yay、zip 等命令行工具）/ 仅显式安装 / 仅依赖 |
+| 勾选 | 点方框，或双击整行；`全选当前列表` 只作用于当前筛选结果 |
+| 看详情 | 点一行：大小、仓库、安装原因、**依赖它**（红色 = 别的包还用它）、依赖、提供 |
+| 右键菜单 | 卸载 / 强制卸载(-dd) / 打开安装目录 / 查看包内文件 / 复制包名 / 打开 Arch 包页面 / 导出 CSV |
+| `清理孤儿包` | 相当于 `pacman -Qtdq \| xargs pacman -Rns` |
+
+底部三个复选框直接对应 pacman 参数：
+
+| 选项 | 参数 | 默认 |
+|---|---|---|
+| 同时删掉不再需要的依赖 | `-Rs` | 开 |
+| 不保留配置文件 | `-n` | 关（默认留 `.pacsave` 备份） |
+| 级联删除 | `-Rc` | 关，危险 |
+
+快捷键：`Ctrl+F` 搜索、`Ctrl+R` 刷新、`Ctrl+Enter` 卸载选中。
+
+## 卸载流程
+
+1. 勾包 → `卸载选中（N）`
+2. 确认框里会打出完整命令（含 `--noconfirm`），以及被依赖/核心包的红色警告
+3. polkit 弹授权框输密码 → 输出窗口实时显示 pacman 输出（事务进行中不允许关窗）
+4. 成功后询问「要不要扫残留」：
+   - 扫描 `~/.config/<包名>`、`~/.cache/<包名>`、`/etc/<包名>`、`/opt/<包名>`、`/usr/{lib,share}/<包名>` 等位置
+   - 剔除仍被其他包占用的路径（`pacman -Qo` 校验），列出大小、可勾选删除
+   - 用户目录直接删；系统目录再走一次授权，用 `pkexec rm -rf -- <路径>`
+   - pacman 输出里出现的 `.pacsave` 备份也会一并列进清单
+
+## 启动速度与默认视图
+
+窗口先画出来（首帧 0.02 s），数据在后台线程里读，约 0.6 s 后列表填满；
+默认只列**桌面应用**（图形程序：带 .desktop、非 NoDisplay/Hidden、非 Terminal=true；本机 1695 个包里 60 个），
+库、编译依赖这些不挡路，需要时切「全部包」。
+判定规则（不靠包名猜，读的是包里的 `.desktop`）：`Type=Application`、无 `NoDisplay`/`Hidden`、且 `Terminal` 不是 `true`。
+所以 `linuxqq` / `google-chrome` / `wechat-bin` 会出现在默认视图，`yay` / `zip` / `git` / `btop` / `pacseek` / `kded`
+只在「全部包」里出现。
+
+之前那版窗口黑屏 ~3 s，原因是 `QTableWidget` 上逐格 `setIcon` 把主线程占住了；
+现在换成 `QAbstractTableModel` + `QSortFilterProxyModel` + `QTableView`：
+不预建 1696×6 个 widget、图标按需取、搜索和排序都在模型层完成。
+
+## 三个踩过的坑（现在都修了）
+
+- **卡在 `[Y/n]`**：pacman 在等回车，而 GUI 的子进程 stdin 是一根没人写的管道，于是一直挂着。
+  现在所有操作都带 `--noconfirm`（确认已经在对话框里做过），并且把子进程 stdin 指到 `/dev/null`，
+  即使出现意外提问也是立即 EOF，不会永久阻塞。
+- **关窗时崩溃（core dump）**：图标转换线程还没结束就被析构会 abort，
+  现在 `closeEvent` / `aboutToQuit` 都会等线程退出。
+- **图标全空白**：这台机器的 Qt5 只有 jpeg/gif/ico 图像插件，没有 `libqsvg.so`，
+  而 Breeze 主题又只有 SVG 图标。现在优先找 PNG，找不到就用 `rsvg-convert` 把 SVG 转成 PNG
+  缓存在 `~/.cache/pacman-uninstaller/icons/`（95 个带图标的包，首次转换约 0.3 s，之后走缓存）。
+
+## 实现要点
+
+- 数据只取一次：`LC_ALL=C pacman -Qi`（约 0.35 s，1696 个包，含「依赖它」字段），
+  之后搜索/筛选/排序全在内存完成，不会每敲一个字 fork 一个 pacman。
+- 日期解析不用 `strptime`：它按进程 locale 解析 `%a/%b`，中文环境下必然失败。
+- 提权走 `pkexec`，密码不经过本程序；失败时窗口里可「复制命令」，到终端用 `sudo` 重跑。
+- 删除采用 `pacman -Rs`（可切换），不做任何绕过依赖检查的操作——除显式的「强制卸载 -dd」，
+  那个入口带强烈警告，且默认按钮是「取消」。
+
+## 文件与依赖
+
+```
+pacman-uninstaller.py          主程序（单文件，PyQt5）
+pacman-uninstaller.desktop     应用菜单入口模板
+install.sh                     安装到 ~/.local/bin + ~/.local/share/applications
+```
+
+依赖：`python-pyqt5`、`polkit` + `polkit-kde-agent`（KDE 自带）、`librsvg`（`rsvg-convert`，仅用于 SVG 图标转换；
+缺失时退回 PNG/主题图标，功能不受影响）。
+
+卸载这个工具本身：删掉 `~/.local/bin/pacman-uninstaller`、`~/.local/share/applications/pacman-uninstaller.desktop`
+和 `~/.cache/pacman-uninstaller/` 即可。

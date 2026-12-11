@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Pacman 卸载器
+Name[en]=Pacman Uninstaller
+GenericName=卸载软件包
+Comment=图形化浏览并卸载已安装的 pacman 软件包
+Comment[en]=Browse and remove installed pacman packages with a GUI
+Exec=/home/asuna/.local/bin/pacman-uninstaller
+Icon=edit-delete
+Terminal=false
+Categories=System;Settings;PackageManager;Qt;
+Keywords=pacman;uninstall;remove;卸载;卸载器;
+StartupNotify=true
