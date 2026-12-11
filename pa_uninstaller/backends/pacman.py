@@ -7,9 +7,13 @@ import shutil
 import subprocess
 
 from ..core.format import format_date, human_size, parse_size, split_names
-from .base import PackageBackend, RemoveOption, normalize_package
 from ..core.paths import CACHE_HOME, DB_CACHE_FILE, DB_CACHE_VERSION
-from ..core.tools import LC_ENV, LOCAL_DB, PACMAN
+from ..core.tools import _tool
+from .base import PackageBackend, RemoveOption, normalize_package
+
+PACMAN = _tool("pacman", "/usr/bin/pacman")
+LOCAL_DB = "/var/lib/pacman/local"
+LC_ENV = dict(os.environ, LC_ALL="C", LANG="C")
 
 CORE_PKGS = {"pacman", "glibc", "systemd", "bash", "filesystem", "coreutils", "linux", "pacman-mirrors"}
 

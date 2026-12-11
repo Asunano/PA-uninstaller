@@ -29,7 +29,7 @@ from ..updates import UpdateChecker, is_newer
 from .icons import resolve_icon
 
 class CommandDialog(QDialog):
-    """流式显示 pacman 输出。授权框由 polkit 弹出，这里只显示结果、不允许中途关窗。"""
+    """流式显示命令输出。授权框由 polkit 弹出，这里只显示结果、不允许中途关窗。"""
 
     def __init__(self, cmd, title="正在执行…", parent=None):
         super().__init__(parent)
