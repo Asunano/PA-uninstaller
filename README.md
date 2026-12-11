@@ -11,6 +11,7 @@
 [![Arch Linux](https://img.shields.io/badge/OS-Arch%20%2F%20CachyOS%20%2F%20Manjaro-1793D1?logo=archlinux&logoColor=white)](https://archlinux.org/)
 [![pacman](https://img.shields.io/badge/backend-pacman-1793D1)](https://wiki.archlinux.org/title/pacman)
 [![Release](https://img.shields.io/github/v/release/Asunano/PA-uninstaller?color=blue)](https://github.com/Asunano/PA-uninstaller/releases)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [为什么](#为什么是-pa-uninstaller) · [特性](#特性) · [架构](#架构) · [安装](#安装) · [使用](#使用) · [后端](#后端) · [开发](#从源码运行) · [文档](#文档)
 
@@ -242,6 +243,7 @@ pa-uninstaller.desktop          菜单项模板
 install.sh                      用户级安装脚本
 docs/BACKENDS.md                后端接口与 apt 映射
 .github/workflows/              CI 与 tag 触发的 Release
+LICENSE                         MIT
 ```
 
 ## 发布
@@ -263,4 +265,4 @@ docs/BACKENDS.md                后端接口与 apt 映射
 
 ## 许可
 
-仓库目前未附带 `LICENSE` 文件；在明确许可证之前，默认保留所有权利。
+本项目采用 [MIT 许可证](LICENSE)。
