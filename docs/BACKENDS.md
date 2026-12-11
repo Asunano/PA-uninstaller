@@ -89,3 +89,36 @@ UI 侧改动点：`current_flags()` 改成遍历 `backend.remove_options()` 生�
 **主要风险不在架构，而在数据**：apt 没有「安装日期」，`required_by` 要么慢要么不精确。
 如果目标只是「在 Debian 系上也能用得舒服」，可以接受这两列留空；如果要和 pacman 版体验一致，
 就得为 apt 单独做反向依赖索引（一次全量解析，约 1–2 秒，可放后台线程 + 缓存）。
+
+---
+
+## 6. 当前预留情况（检查结论）
+
+拆包之后，**数据层已经隔离，UI 层仍直接依赖 pacman**。按「接一个新后端需要改哪里」逐项核对：
+
+| 能力 | 现状 | 位置 |
+|---|---|---|
+| 包列表 / 字段 | ✅ 已隔离成 `list_packages()` 返回统一字典（name/version/size/desc/explicit/repo/install_date/depends/required_by/optional_for/provides） | `backends/pacman.py` |
+| 本地库扫描、桌面应用判定、图标名 | ✅ 已隔离，返回值统一（icons/desktop/index） | `backends/pacman.py` |
+| 缓存指纹与缓存读写 | ⚠️ 接口形态已固定（fingerprint → payload），但实现写死 pacman 库路径 | `backends/pacman.py` |
+| 归属查询 `owner(path)` | ⚠️ 逻辑在 backend 里，但 UI 直接 `from ..backends.pacman import package_owner` | `ui/main_window.py` |
+| 包文件列表 `package_files()` | ⚠️ 同上，UI 直接 import | `ui/main_window.py` |
+| 卸载命令与参数 | ❌ UI 里写死 `-Rs/-n/-Rc`、强删 `-Rdd`、`--noconfirm` | `ui/main_window.py:current_flags/force_remove` |
+| 孤儿包 | ❌ UI 里直接 `subprocess.run([PACMAN, "-Qtdq"])` | `ui/main_window.py:clean_orphans` |
+| 核心包名单 | ❌ UI 直接 import `CORE_PKGS` | `ui/main_window.py:confirm` |
+| `.pacsave` 残留识别 | ❌ UI 里用正则从输出里刮 `.pacsave` | `ui/main_window.py:_do_remove` |
+| 界面文案 | ❌ 关于页写死「当前后端 pacman」；确认框写「pacman 会拒绝删除」 | `ui/dialogs.py`、`ui/main_window.py` |
+| 启动检查 | ❌ `app.py` 里写死 `shutil.which("pacman")` 与错误文案 | `app.py` |
+| 后台加载线程 | ⚠️ 直接调用 pacman 的 `load_packages/scan_local_db/read_db_cache` | `core/workers.py` |
+
+**结论**：数据层（列表、桌面应用、图标、缓存、文件、归属）预留充足，UI 层还差一层 `Backend` 对象。
+按第 5 节的顺序做「抽接口 + 卸载选项后置声明」即可，estimate 仍是 150–200 行改动，不需要动模型/图标/对话框结构。
+
+具体缺口（接 apt 前必须补）：
+
+1. `PackageBackend` 对象化，替换 UI 里的 `from ..backends.pacman import ...`；
+2. `remove_options()` 返回 `[{flag,label,tooltip,default}]`，UI 按它渲染复选框（当前是三个写死的 QCheckBox）；
+3. `remove_argv(names, options)` / `force_argv(names)` / `orphans()`；
+4. `remove_note()` 与 `backend.display_name` 用于确认框和关于页文案；
+5. `leftover_extra(output)` 把 `.pacsave` 解析从 UI 挪回后端；
+6. `app.py` 用 `detect_backend()` 代替 `shutil.which("pacman")`。

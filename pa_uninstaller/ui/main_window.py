@@ -133,8 +133,10 @@ class Uninstaller(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.setWordWrap(False)
-        self.table.setSortingEnabled(True)
-        self.table.sortByColumn(COL_NAME, Qt.AscendingOrder)
+        # 自己处理排序：记录滚动位置/当前行，避免排序后视图跳一下
+        self.table.setSortingEnabled(False)
+        self._sort_column = COL_NAME
+        self._sort_order = Qt.AscendingOrder
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(px(32))
         self.table.setIconSize(QSize(px(22), px(22)))
@@ -146,6 +148,15 @@ class Uninstaller(QMainWindow):
         header = self.table.horizontalHeader()
         header.setFixedHeight(px(34))
         header.sectionHandleDoubleClicked.connect(self.autofit_column)
+        header.setSortIndicatorShown(True)
+        header.setSortIndicator(COL_NAME, Qt.AscendingOrder)
+        header.sectionClicked.connect(self.sort_by_column)
+        # 预留箭头位置：切换排序时表头文字不会左右跳
+        # 左对齐 + 右侧预留箭头宽度：切换排序时文字位置完全不动
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header.setStyleSheet(
+            "QHeaderView::section { padding-left: %dpx; padding-right: %dpx; }"
+            % (px(8), px(18)))
         header_font = header.font()
         header_font.setBold(True)
         header.setFont(header_font)
@@ -259,7 +270,7 @@ class Uninstaller(QMainWindow):
         self.proxy.set_desktop(self.desktop_packages)
         self.model.set_packages(packages)
         header = self.table.horizontalHeader()
-        self.model.sort_rows(header.sortIndicatorSection(), header.sortIndicatorOrder())
+        self._apply_sort()
         self.apply_filter()
         self.fit_name_column()
         self.start_icon_warmup()
@@ -428,6 +439,39 @@ class Uninstaller(QMainWindow):
 
     def show_placeholder(self):
         self.details.setHtml("<div style='color:#888'>点一行查看详情；双击整行勾选。</div>")
+
+    # ------------------------------------------------------------------ 排序
+
+    def sort_by_column(self, column):
+        if column == self._sort_column:
+            order = Qt.DescendingOrder if self._sort_order == Qt.AscendingOrder else Qt.AscendingOrder
+        else:
+            order = Qt.AscendingOrder
+        self._sort_column, self._sort_order = column, order
+        self._apply_sort()
+
+    def _apply_sort(self):
+        """排序时保住列宽、滚动位置和当前行，避免视觉抖动。"""
+        widths = [self.table.columnWidth(c) for c in range(len(HEADERS))]
+        scroll = self.table.verticalScrollBar().value()
+        current = self._current_package()
+        current_name = current["name"] if current else None
+
+        self.model.sort_rows(self._sort_column, self._sort_order)
+        self.table.horizontalHeader().setSortIndicator(self._sort_column, self._sort_order)
+        for column, width in enumerate(widths):
+            if self.table.columnWidth(column) != width:
+                self.table.setColumnWidth(column, width)
+        QTimer.singleShot(0, lambda: self._restore_view(scroll, current_name))
+
+    def _restore_view(self, scroll, name):
+        if name:
+            for row in range(self.proxy.rowCount()):
+                source = self.proxy.mapToSource(self.proxy.index(row, COL_NAME))
+                if self.model.rows[source.row()]["name"] == name:
+                    self.table.setCurrentIndex(self.proxy.index(row, COL_NAME))
+                    break
+        self.table.verticalScrollBar().setValue(scroll)
 
     def show_about(self):
         AboutDialog(self).exec_()

@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check tag matches APP_VERSION
+        run: |
+          python -c "import os, re, pathlib, sys; tag=os.environ['GITHUB_REF_NAME'].lstrip('v'); ver=re.search(r'APP_VERSION = \"([^\"]+)\"', pathlib.Path('pa_uninstaller/__init__.py').read_text()).group(1); print('tag', tag, 'version', ver); sys.exit(0 if tag == ver else 1)"
+
+      - name: Install & test
+        run: |
+          pip install PyQt5==5.15.11
+          python -m compileall -q pa_uninstaller tests
+          python -m unittest discover -s tests
+
+      - name: Build zipapp
+        run: |
+          mkdir -p build
+          cp -r pa_uninstaller build/
+          python -m zipapp build -m "pa_uninstaller.app:main" -o "pa-uninstaller-${GITHUB_REF_NAME}.pyz"
+          chmod +x "pa-uninstaller-${GITHUB_REF_NAME}.pyz"
+
+      - name: Build source tarball
+        run: |
+          git archive --format=tar.gz --prefix="PA-uninstaller-${GITHUB_REF_NAME}/" \
+            -o "PA-uninstaller-${GITHUB_REF_NAME}.tar.gz" HEAD
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            pa-uninstaller-${{ github.ref_name }}.pyz
+            PA-uninstaller-${{ github.ref_name }}.tar.gz
