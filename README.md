@@ -5,6 +5,8 @@ CachyOS / Arch 上用来**图形化卸载已安装软件包**的小工具，交�
 
 底层仍然是 `pacman`，只是把「查哪些包装了、多大、装在哪、被谁依赖、删完有什么残留」变成能点的事。
 
+仓库：<https://github.com/Asunano/PA-uninstaller>　（`关于` 里可以检查更新、直接打开仓库）
+
 ## 用法
 
 ```bash
