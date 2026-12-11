@@ -166,6 +166,18 @@ docs/BACKENDS.md               后端接口与 apt 映射（设计稿）
 
 测试（不依赖 Qt）：`python3 -m unittest discover -s tests`。
 
+## 发布
+
+改 `pa_uninstaller/__init__.py` 里的 `APP_VERSION`，然后：
+
+```bash
+git tag v1.0.1 && git push origin v1.0.1
+```
+
+GitHub Actions 的 `Release` workflow 会校验 tag 与 `APP_VERSION` 一致、跑测试、
+构建 `pa-uninstaller-vX.Y.Z.pyz`（zipapp，依赖系统 PyQt5）与源码 tar.gz，并自动创建 Release。
+普通 push / PR 走 `CI` workflow（compileall + unittest + import 冒烟）。
+
 ## 依赖
 
 、`polkit` + `polkit-kde-agent`（KDE 自带）、`librsvg`（`rsvg-convert`，仅用于 SVG 图标转换；

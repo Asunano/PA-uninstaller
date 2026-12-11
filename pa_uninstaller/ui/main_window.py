@@ -504,7 +504,7 @@ class Uninstaller(QMainWindow):
             width = metrics.horizontalAdvance(self._column_text(pkg, column))
             if width > widest:
                 widest = width
-        extra = self.table.iconSize().width() + px(26) if column == COL_NAME else px(18)
+        extra = self.table.iconSize().width() + px(44) if column == COL_NAME else px(24)
         self.table.setColumnWidth(column, max(px(low), min(px(high), widest + extra)))
 
     def fit_name_column(self):
