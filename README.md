@@ -16,6 +16,10 @@
 
 </div>
 
+<div align="center">
+  <img src="docs/screenshot.png" alt="PA-uninstaller 主界面" width="860">
+</div>
+
 ---
 
 ## 为什么是 PA-uninstaller
