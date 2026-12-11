@@ -119,7 +119,7 @@ class CommandDialog(QDialog):
 class AboutDialog(QDialog):
     """关于页：版本、运行环境、检查更新、仓库地址。"""
 
-    def __init__(self, parent=None):
+    def __init__(self, backend=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("关于 %s" % APP_NAME)
         self.resize(px(480), px(340))
@@ -142,7 +142,19 @@ class AboutDialog(QDialog):
         title_box.setSpacing(px(2))
         name = QLabel("<b style='font-size:%dpt'>%s</b>"
                       " <span style='color:#888'>v%s</span>" % (int(pt(13)), APP_NAME, APP_VERSION), self)
-        desc = QLabel("图形化卸载已安装的软件包 · 当前后端 pacman", self)
+        backend_name = getattr(backend, "display_name", "") if backend else ""
+        backend_version = ""
+        if backend is not None:
+            try:
+                backend_version = backend.version()
+            except Exception:  # noqa: BLE001
+                backend_version = ""
+        backend_text = ""
+        if backend_version:
+            backend_text = " · 后端 %s" % backend_version
+        elif backend_name:
+            backend_text = " · 后端 %s" % backend_name
+        desc = QLabel("图形化卸载已安装的软件包" + backend_text, self)
         desc.setStyleSheet("color: #777;")
         title_box.addWidget(name)
         title_box.addWidget(desc)

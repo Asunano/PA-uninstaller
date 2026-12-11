@@ -2,9 +2,7 @@
 
 import html
 import os
-import re
 import shlex
-import subprocess
 
 from PyQt5.QtCore import QSettings, QSize, Qt, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices, QFontMetrics, QIcon, QKeySequence
@@ -30,13 +28,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..backends.pacman import CORE_PKGS, local_db_index, package_files, package_owner
+from ..backends import detect_backend
 from ..core.format import human_size
 from ..core.fs import path_size
 from ..core.leftovers import HOME_LEFTOVERS, SYSTEM_LEFTOVERS
 from ..core.metrics import pt, px
 from ..core.privilege import elevation, find_terminal, open_in_terminal
-from ..core.tools import PACMAN, RM
 from ..core.workers import IconWarmup, PackageLoader
 from .dialogs import AboutDialog, CommandDialog, LeftoverDialog, PackageFilesDialog
 from . import icons
@@ -58,8 +55,11 @@ from .models import (
 )
 
 class Uninstaller(QMainWindow):
-    def __init__(self):
+    def __init__(self, backend=None):
         super().__init__()
+        self.backend = backend or detect_backend()
+        if self.backend is None:
+            raise RuntimeError("没有可用的包管理器后端")
         self.setWindowTitle("PA-uninstaller")
         self.settings = QSettings("PA-uninstaller", "ui")
         available = QApplication.primaryScreen().availableGeometry()
@@ -73,7 +73,6 @@ class Uninstaller(QMainWindow):
         self._visible_checked = 0
         self.icon_names = {}
         self.icon_cache = {}
-        self.db_index = {}
         self._generic = None
         self.loader = None
         self.warmup = None
@@ -180,14 +179,14 @@ class Uninstaller(QMainWindow):
 
         # ---- 底部操作区
         options = QHBoxLayout()
-        self.cb_rs = QCheckBox("删依赖 (-Rs)", self)
-        self.cb_rs.setChecked(True)
-        self.cb_rs.setToolTip("pacman 会顺带删除只被这些包依赖的包")
-        self.cb_n = QCheckBox("删配置 (-n)", self)
-        self.cb_n.setToolTip("默认会留 .pacsave 备份；勾选后直接删除配置文件")
-        self.cb_rc = QCheckBox("级联 (-Rc)", self)
-        self.cb_rc.setToolTip("连带删除依赖这些包的其他包，危险")
-        for box in (self.cb_rs, self.cb_n, self.cb_rc):
+        options.setSpacing(px(10))
+        self.option_boxes = {}
+        for option in self.backend.remove_options():
+            box = QCheckBox(option.label, self)
+            box.setChecked(option.default)
+            box.setToolTip(option.tooltip)
+            box.setMinimumHeight(px(26))
+            self.option_boxes[option.key] = box
             options.addWidget(box)
         options.addStretch(1)
 
@@ -216,9 +215,8 @@ class Uninstaller(QMainWindow):
         options.addWidget(self.btn_remove)
         root.addLayout(options)
 
-        self.option_hint = QLabel(
-            "-Rs 顺带删除不再被需要的依赖　·　-n 直接删除配置文件，不留 .pacsave 备份　·　"
-            "-Rc 连带删除依赖这些包的其他包（危险）", self)
+        hints = [option.hint for option in self.backend.remove_options() if option.hint]
+        self.option_hint = QLabel("　·　".join(hints), self)
         self.option_hint.setWordWrap(True)
         self.option_hint.setContentsMargins(0, px(2), 0, 0)
         self.option_hint.setStyleSheet("color: #777; font-size: %.1fpt;" % pt(8.5))
@@ -226,7 +224,7 @@ class Uninstaller(QMainWindow):
 
         for button in (self.btn_check_all, self.btn_clear, self.btn_orphans, self.btn_remove):
             button.setFixedHeight(px(32))
-        for box in (self.cb_rs, self.cb_n, self.cb_rc):
+        for box in self.option_boxes.values():
             box.setMinimumHeight(px(26))
         self.setStyleSheet(
             "QCheckBox::indicator { width: %dpx; height: %dpx; }" % (px(16), px(16)))
@@ -251,7 +249,7 @@ class Uninstaller(QMainWindow):
             return
         self.status.setText("正在读取软件包列表…")
         self.btn_remove.setEnabled(False)
-        self.loader = PackageLoader(self)
+        self.loader = PackageLoader(self.backend, self)
         self.loader.loaded.connect(self.on_loaded)
         self.loader.start()
 
@@ -266,7 +264,6 @@ class Uninstaller(QMainWindow):
         self.icon_cache.clear()
         self.packages = {p["name"]: p for p in packages}
         self.desktop_packages = payload.get("desktop", set())
-        self.db_index = local_db_index()
         self.proxy.set_desktop(self.desktop_packages)
         self.model.set_packages(packages)
         header = self.table.horizontalHeader()
@@ -474,7 +471,7 @@ class Uninstaller(QMainWindow):
         self.table.verticalScrollBar().setValue(scroll)
 
     def show_about(self):
-        AboutDialog(self).exec_()
+        AboutDialog(self.backend, self).exec_()
 
     # ------------------------------------------------------------------ 列宽
 
@@ -600,7 +597,7 @@ class Uninstaller(QMainWindow):
         pkg = self._current_package()
         if not pkg:
             return
-        files = [f for f in package_files(pkg["name"], self.db_index) if not f.endswith("/")]
+        files = [f for f in self.backend.package_files(pkg["name"]) if not f.endswith("/")]
         target = None
         for pattern in ("/usr/bin/", "/usr/lib/%s/" % pkg["name"], "/usr/share/%s/" % pkg["name"], "/opt/"):
             for path in files:
@@ -617,7 +614,7 @@ class Uninstaller(QMainWindow):
         pkg = self._current_package()
         if not pkg:
             return
-        PackageFilesDialog(pkg["name"], package_files(pkg["name"], self.db_index), self).exec_()
+        PackageFilesDialog(pkg["name"], self.backend.package_files(pkg["name"]), self).exec_()
 
     def copy_package_name(self):
         pkg = self._current_package()
@@ -632,7 +629,7 @@ class Uninstaller(QMainWindow):
     def export_csv(self):
         path, _ = QFileDialog.getSaveFileName(
             self, "导出已安装包列表",
-            os.path.expanduser("~/pacman-packages.csv"), "CSV (*.csv)")
+            os.path.expanduser("~/pa-uninstaller-packages.csv"), "CSV (*.csv)")
         if not path:
             return
         try:
@@ -651,37 +648,32 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 卸载
 
-    def current_flags(self):
-        flags = "R"
-        if self.cb_rs.isChecked():
-            flags += "s"
-        if self.cb_n.isChecked():
-            flags += "n"
-        if self.cb_rc.isChecked():
-            flags += "c"
-        return flags
+    def selected_options(self):
+        return {key for key, box in self.option_boxes.items() if box.isChecked()}
 
-    def confirm(self, names, flags, force=False):
+    def confirm(self, names, argv, options, force=False):
         dependents = {n: self.packages[n]["required_by"] for n in names
                       if n in self.packages and self.packages[n]["required_by"]}
-        dangerous = [n for n in names if n in CORE_PKGS]
+        dangerous = [n for n in names if n in self.backend.core_packages()]
+        program = os.path.basename(self.backend.program or self.backend.id)
 
         message = QMessageBox(self)
         message.setWindowTitle("确认卸载")
         message.setIcon(QMessageBox.Critical if (dangerous or force) else QMessageBox.Warning)
         message.setText("确定要卸载选中的 %d 个包？删除后无法撤销。" % len(names))
-        info = ["命令：%s -%s --noconfirm %s"
-                % (PACMAN, flags, " ".join(names[:6]) + (" …" if len(names) > 6 else ""))]
+        preview = " ".join(argv)
+        if len(preview) > 120:
+            preview = preview[:117] + " …"
+        info = ["命令：%s %s" % (program, preview)]
         if force:
-            info.append("⚠ 强制卸载（-dd）会忽略依赖关系，可能直接搞坏系统。")
+            info.append("⚠ 强制卸载（跳过依赖检查）可能直接搞坏系统。")
         if dangerous:
             info.append("⚠ 包含核心包：%s —— 删掉后系统可能无法使用。" % " ".join(dangerous))
         if dependents:
-            info.append("⚠ 以下包被别的软件依赖，pacman 会拒绝删除（除非强制卸载）：")
+            info.append("⚠ 以下包被别的软件依赖，正常卸载会被拒绝：")
             for name, users in list(dependents.items())[:6]:
                 info.append("   %s ← %s" % (name, ", ".join(users)))
-        if self.cb_n.isChecked():
-            info.append("注意：已勾选 -n，配置文件会被直接删除且不留 .pacsave。")
+        info.extend(self.backend.remove_note(options))
         message.setInformativeText("\n".join(info))
         message.setDetailedText("\n".join(names))
         message.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
@@ -695,25 +687,27 @@ class Uninstaller(QMainWindow):
         if not names:
             QMessageBox.information(self, "没有选中", "先勾选要卸载的包。")
             return
-        flags = self.current_flags()
-        if not self.confirm(names, flags):
+        options = self.selected_options()
+        argv = self.backend.remove_argv(names, options)
+        if not self.confirm(names, argv, options):
             return
-        self._do_remove(names, flags, leftover_scan=True)
+        self._do_remove(names, argv, options, leftover_scan=True)
 
     def force_remove(self):
         names = self.checked_names() or self.selected_names()
         if not names:
             return
-        if not self.confirm(names, "Rdd", force=True):
+        argv = self.backend.force_argv(names)
+        if not self.confirm(names, argv, self.selected_options(), force=True):
             return
-        self._do_remove(names, "Rdd", leftover_scan=True)
+        self._do_remove(names, argv, self.selected_options(), leftover_scan=True)
 
-    def run_root(self, args, title="正在执行…"):
+    def run_root(self, argv, title="正在执行…"):
         """用当前可用的提权后端跑命令；后端缺失/授权失败时给出终端兜底。
 
         返回 (ok, output)。ok 为 None 表示用户改用了手动方式。
         """
-        target = [PACMAN] + list(args)
+        target = [self.backend.program] + list(argv)
         command = elevation().command(target)
         if command is None:
             self.manual_fallback(target, "没有可用的提权方式（pkexec / run0 / 免密 sudo）。")
@@ -748,9 +742,8 @@ class Uninstaller(QMainWindow):
         elif terminal_button is not None and clicked is terminal_button:
             open_in_terminal(args)
 
-    def _do_remove(self, names, flags, leftover_scan=False):
-        args = ["-" + flags, "--noconfirm"] + names
-        ok, output = self.run_root(args)
+    def _do_remove(self, names, argv, options, leftover_scan=False):
+        ok, output = self.run_root(argv)
         if ok is None:
             self.reload()
             return False
@@ -759,39 +752,35 @@ class Uninstaller(QMainWindow):
         else:
             self.status.setText("上次卸载失败，列表未变")
         if ok and leftover_scan:
-            pacsave = sorted({p for p in re.findall(r"(/[^\s\"']+\.pacsave)\b", output)})
-            self.offer_leftover_scan(names, pacsave)
+            extras = self.backend.leftover_extra(output)
+            self.offer_leftover_scan(names, extras)
         return bool(ok)
 
     def clean_orphans(self):
-        try:
-            result = subprocess.run([PACMAN, "-Qtdq"], capture_output=True, text=True, env=LC_ENV)
-        except OSError as exc:
-            QMessageBox.critical(self, "无法执行", str(exc))
-            return
-        orphans = result.stdout.split()
+        orphans = self.backend.orphan_names()
         if not orphans:
             QMessageBox.information(self, "孤儿包", "没有孤儿包。")
             return
-        flags = self.current_flags()
-        if not self.confirm(orphans, flags):
+        options = self.selected_options()
+        argv = self.backend.remove_argv(orphans, options)
+        if not self.confirm(orphans, argv, options):
             return
-        self._do_remove(orphans, flags, leftover_scan=True)
+        self._do_remove(orphans, argv, options, leftover_scan=True)
 
     # ------------------------------------------------------------------ 残留扫描
 
-    def offer_leftover_scan(self, names, pacsave):
-        extra = "（已发现 %d 个 .pacsave 备份）" % len(pacsave) if pacsave else ""
+    def offer_leftover_scan(self, names, extras=()):
+        extra = "（已发现 %d 个后端报告的残留）" % len(extras) if extras else ""
         answer = QMessageBox.question(
             self, "扫描残留",
             "卸载完成（%d 个包）。是否扫描残留的配置/缓存文件？%s" % (len(names), extra),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return
-        LeftoverDialog(self.scan_leftovers(names, pacsave), self).exec_()
+        LeftoverDialog(self.scan_leftovers(names, extras), self).exec_()
         self.reload()
 
-    def scan_leftovers(self, names, pacsave=()):
+    def scan_leftovers(self, names, extras=()):
         home = os.path.expanduser("~")
         found = []
         seen = set()
@@ -800,12 +789,12 @@ class Uninstaller(QMainWindow):
             if path in seen or not os.path.exists(path):
                 return
             seen.add(path)
-            if package_owner(path):
+            if self.backend.owner(path):
                 return  # 别的包还在用这个路径，绝对不动
             found.append((path, path_size(path), scope))
 
-        for path in pacsave:
-            consider(path, "system" if path.startswith(("/etc", "/usr", "/var", "/opt")) else "user")
+        for path, scope in extras:
+            consider(path, scope)
 
         for name in names:
             if name in self.packages:      # 没删成功，别动它的东西

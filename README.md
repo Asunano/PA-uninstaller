@@ -126,11 +126,11 @@ pa-uninstaller    # 或从菜单搜「PA-uninstaller」
 
 ## 后端与扩展性
 
-当前只实现 **pacman** 后端（Arch / CachyOS / Manjaro / EndeavourOS）。
-GUI 层与后端解耦（列表、排序、搜索、详情、残留扫描都是通用的），但要接 apt / dnf
-需要先把 pacman 知识收进 `PackageBackend` 接口——耦合点审计、建议接口、以及
-pacman → apt 的逐项映射（含两个真坑：apt 没有“安装日期”，`required_by` 要么慢要么不精确）
-见 [docs/BACKENDS.md](docs/BACKENDS.md)。
+后端接口在 `pa_uninstaller/backends/base.py`（`PackageBackend` / `RemoveOption`），
+当前实现为 pacman（Arch / CachyOS / Manjaro / EndeavourOS）。卸载选项、命令行参数、
+孤儿包、核心包、残留解析全部由后端提供，UI 只消费接口；接 apt / dnf 只需新增
+`backends/<x>.py` 并在 `backends/__init__.py` 登记。字段映射与坑点见
+[docs/BACKENDS.md](docs/BACKENDS.md)。
 
 ## 代码结构
 
@@ -150,7 +150,8 @@ pa_uninstaller/
 │   ├── privilege.py           提权后端 + 终端兜底
 │   └── workers.py             后台线程（包加载、图标预热）
 ├── backends/
-│   └── pacman.py              pacman 后端：pacman -Qi 解析、本地库扫描、JSON 缓存
+│   ├── base.py                后端接口：PackageBackend / RemoveOption / normalize_package
+│   └── pacman.py              pacman 实现：pacman -Qi 解析、本地库扫描、JSON 缓存
 └── ui/
     ├── icons.py               图标主题探测、PNG 优先、SVG 光栅化
     ├── models.py              表格模型 + 过滤/排序代理

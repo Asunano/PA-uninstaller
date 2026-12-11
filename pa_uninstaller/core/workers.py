@@ -2,36 +2,24 @@
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from ..backends.pacman import (
-    _db_entries,
-    _db_fingerprint,
-    _scan_local_db_uncached,
-    load_packages,
-    read_db_cache,
-    write_db_cache,
-)
+from ..backends.base import normalize_package
 from ..ui.icons import icon_file
 
+
 class PackageLoader(QThread):
-    """后台跑 pacman -Qi + 扫本地库，窗口先画出来再等结果。"""
+    """在后台调用当前后端的 fetch()，窗口先画出来再等结果。"""
 
     loaded = pyqtSignal(object, object)     # (payload, error_message)
 
+    def __init__(self, backend, parent=None):
+        super().__init__(parent)
+        self.backend = backend
+
     def run(self):
         try:
-            entries = _db_entries()
-            fingerprint = _db_fingerprint(entries) if entries else [0, 0]
-            cached = read_db_cache(fingerprint) if entries else None
-            if cached is not None and cached.get("packages"):
-                self.loaded.emit(cached, None)
-                return
-
-            packages = load_packages()
-            icons, desktop, index = _scan_local_db_uncached(entries)
-            payload = {"packages": packages, "icons": icons,
-                       "desktop": desktop, "index": index}
-            if entries:
-                write_db_cache(fingerprint, packages, icons, desktop, index)
+            payload = self.backend.fetch()
+            for pkg in payload.get("packages", []):
+                normalize_package(pkg)
             self.loaded.emit(payload, None)
         except Exception as exc:  # noqa: BLE001
             self.loaded.emit(None, str(exc))

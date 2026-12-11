@@ -3,9 +3,11 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 
 from ..core.format import format_date, human_size, parse_size, split_names
+from .base import PackageBackend, RemoveOption, normalize_package
 from ..core.paths import CACHE_HOME, DB_CACHE_FILE, DB_CACHE_VERSION
 from ..core.tools import LC_ENV, LOCAL_DB, PACMAN
 
@@ -237,3 +239,106 @@ def package_owner(path: str):
     if result.returncode != 0:
         return None
     return result.stdout.strip() or None
+
+
+class PacmanBackend(PackageBackend):
+    """pacman（Arch / CachyOS / Manjaro / EndeavourOS）。"""
+
+    id = "pacman"
+    display_name = "pacman"
+
+    def __init__(self):
+        self._db_index = None
+        self.program = PACMAN
+
+    @classmethod
+    def detect(cls):
+        return shutil.which("pacman") is not None
+
+    def version(self):
+        try:
+            result = subprocess.run([PACMAN, "-V"], capture_output=True, text=True, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        import re as _re
+        match = _re.search(r"Pacman v([\d.]+)", (result.stdout or "") + (result.stderr or ""))
+        return "pacman " + match.group(1) if match else "pacman"
+
+    # ---- 数据 ----
+
+    def fetch(self):
+        entries = _db_entries()
+        fingerprint = _db_fingerprint(entries) if entries else [0, 0]
+        cached = read_db_cache(fingerprint) if entries else None
+        if cached and cached.get("packages"):
+            for pkg in cached["packages"]:
+                normalize_package(pkg)
+            return cached
+
+        packages = [normalize_package(pkg) for pkg in load_packages()]
+        icons, desktop, index = _scan_local_db_uncached(entries)
+        payload = {"packages": packages, "icons": icons, "desktop": desktop, "index": index}
+        if entries:
+            write_db_cache(fingerprint, packages, icons, desktop, index)
+        return payload
+
+    def package_files(self, name):
+        if self._db_index is None:
+            self._db_index = local_db_index()
+        return package_files(name, self._db_index)
+
+    def owner(self, path):
+        try:
+            result = subprocess.run([PACMAN, "-Qo", path], capture_output=True,
+                                    text=True, env=LC_ENV)
+        except OSError:
+            return None
+        if result.returncode != 0:
+            return None
+        return result.stdout.strip() or None
+
+    def core_packages(self):
+        return set(CORE_PKGS)
+
+    # ---- 卸载 ----
+
+    def remove_options(self):
+        return [
+            RemoveOption("deps", "删依赖 (-Rs)",
+                         "pacman 会顺带删除只被这些包依赖的包",
+                         "-Rs 顺带删除不再被需要的依赖", True),
+            RemoveOption("config", "删配置 (-n)",
+                         "默认会留 .pacsave 备份；勾选后直接删除配置文件",
+                         "-n 直接删除配置文件，不留 .pacsave 备份", False),
+            RemoveOption("cascade", "级联 (-Rc)",
+                         "连带删除依赖这些包的其他包，危险",
+                         "-Rc 连带删除依赖这些包的其他包（危险）", False),
+        ]
+
+    def remove_argv(self, names, options):
+        flags = "R"
+        if "deps" in options:
+            flags += "s"
+        if "config" in options:
+            flags += "n"
+        if "cascade" in options:
+            flags += "c"
+        return ["-" + flags, "--noconfirm"] + list(names)
+
+    def force_argv(self, names):
+        return ["-Rdd", "--noconfirm"] + list(names)
+
+    def orphan_names(self):
+        try:
+            result = subprocess.run([PACMAN, "-Qtdq"], capture_output=True, text=True, env=LC_ENV)
+        except OSError:
+            return []
+        return result.stdout.split()
+
+    def remove_note(self, options):
+        return ["已勾选 -n，配置文件会被直接删除且不留 .pacsave。"] if "config" in options else []
+
+    def leftover_extra(self, output):
+        paths = sorted({p for p in __import__("re").findall(r"(/[^\s\"']+\.pacsave)\b", output)})
+        return [(path, "system" if path.startswith(("/etc", "/usr", "/var", "/opt")) else "user")
+                for path in paths]
