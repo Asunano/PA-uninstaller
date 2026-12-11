@@ -1109,17 +1109,15 @@ class Uninstaller(QMainWindow):
         bar = QHBoxLayout()
         bar.setSpacing(px(8))
         self.search = QLineEdit(self)
-        self.search.setPlaceholderText("搜索包名或描述，空格分隔多个关键词（Ctrl+F）")
+        self.search.setPlaceholderText("搜索包名或描述（Ctrl+F）")
         self.search.setClearButtonEnabled(True)
         self.search.setFixedHeight(px(32))
         self.search.textChanged.connect(self.apply_filter)
         bar.addWidget(self.search, 1)
 
         self.mode = QComboBox(self)
-        self.mode.addItems(["桌面应用（图形程序）", "全部包", "仅显式安装（自己装的）", "仅依赖（跟着装的）"])
+        self.mode.addItems(["桌面应用", "全部包", "仅显式安装", "仅依赖"])
         self.mode.setCurrentIndex(MODE_DESKTOP)
-        self.mode.setItemData(0, "带 .desktop 且不是只跑在终端里的 GUI 程序；命令行工具请切「全部包」",
-                              Qt.ToolTipRole)
         self.mode.setFixedHeight(px(32))
         self.mode.setMinimumWidth(px(170))
         self.mode.currentIndexChanged.connect(self.apply_filter)
@@ -1220,6 +1218,14 @@ class Uninstaller(QMainWindow):
         self.btn_remove.clicked.connect(self.remove_selected)
         options.addWidget(self.btn_remove)
         root.addLayout(options)
+
+        self.option_hint = QLabel(
+            "-Rs 顺带删除不再被需要的依赖　·　-n 直接删除配置文件，不留 .pacsave 备份　·　"
+            "-Rc 连带删除依赖这些包的其他包（危险）", self)
+        self.option_hint.setWordWrap(True)
+        self.option_hint.setContentsMargins(0, px(2), 0, 0)
+        self.option_hint.setStyleSheet("color: #777; font-size: %.1fpt;" % (8.5 * UI_SCALE))
+        root.addWidget(self.option_hint)
 
         for button in (self.btn_check_all, self.btn_clear, self.btn_orphans, self.btn_remove):
             button.setFixedHeight(px(32))
@@ -1428,10 +1434,7 @@ class Uninstaller(QMainWindow):
         self.details.setHtml("".join(parts))
 
     def show_placeholder(self):
-        self.details.setHtml(
-            "<div style='color:#888'>点一行看详情；双击整行或点左侧方框勾选，"
-            "右键有更多操作（强制卸载、打开安装目录、查看包内文件、导出列表…）。</div>"
-        )
+        self.details.setHtml("<div style='color:#888'>点一行查看详情；双击整行勾选。</div>")
 
     # ------------------------------------------------------------------ 布局
 
@@ -1616,7 +1619,7 @@ class Uninstaller(QMainWindow):
     def remove_selected(self):
         names = self.checked_names() or self.selected_names()
         if not names:
-            QMessageBox.information(self, "没有选中", "先勾选左侧方框（或双击整行）再卸载。")
+            QMessageBox.information(self, "没有选中", "先勾选要卸载的包。")
             return
         flags = self.current_flags()
         if not self.confirm(names, flags):
@@ -1639,7 +1642,7 @@ class Uninstaller(QMainWindow):
         target = [PACMAN] + list(args)
         command = elevation().command(target)
         if command is None:
-            self.manual_fallback(target, "找不到可用的提权方式（pkexec / run0 / 免密 sudo 都不可用）。")
+            self.manual_fallback(target, "没有可用的提权方式（pkexec / run0 / 免密 sudo）。")
             return None, ""
         dialog = CommandDialog(command, title, self)
         dialog.exec_()
@@ -1647,7 +1650,7 @@ class Uninstaller(QMainWindow):
             return True, dialog.output
         lowered = dialog.output.lower()
         if dialog.exit_code in (126, 127) or "authentication agent" in lowered or "not authorized" in lowered:
-            self.manual_fallback(target, "提权失败：可能没有 polkit 认证代理，或授权被拒绝。")
+            self.manual_fallback(target, "提权失败（缺少 polkit 认证代理，或授权被拒绝）。")
             return None, dialog.output
         return False, dialog.output
 
@@ -1694,7 +1697,7 @@ class Uninstaller(QMainWindow):
             return
         orphans = result.stdout.split()
         if not orphans:
-            QMessageBox.information(self, "孤儿包", "没有孤儿包，系统很干净。")
+            QMessageBox.information(self, "孤儿包", "没有孤儿包。")
             return
         flags = self.current_flags()
         if not self.confirm(orphans, flags):
@@ -1707,7 +1710,7 @@ class Uninstaller(QMainWindow):
         extra = "（已发现 %d 个 .pacsave 备份）" % len(pacsave) if pacsave else ""
         answer = QMessageBox.question(
             self, "扫描残留",
-            "卸载完成，共 %d 个包。\n要顺手扫描一下残留的配置/缓存文件吗？%s" % (len(names), extra),
+            "卸载完成（%d 个包）。是否扫描残留的配置/缓存文件？%s" % (len(names), extra),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return
