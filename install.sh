@@ -9,7 +9,7 @@ bin_dir="$HOME/.local/bin"
 app_dir="$HOME/.local/share/applications"
 
 mkdir -p "$bin_dir" "$app_dir"
-chmod +x "$src_dir/pa-uninstaller.py"
+chmod +x "$src_dir/pa-uninstaller"
 
 # 启动器：缺依赖 / 没有图形会话时给出能看懂的提示，而不是抛 traceback
 # 注意：先删掉旧文件/符号链接，否则 cat > 会写穿到链接目标（曾因此覆盖源码）
@@ -36,12 +36,12 @@ python3 -c "import PyQt5.QtWidgets" >/dev/null 2>&1 \
 （其它发行版同理，包名可能是 python3-pyqt5。）"
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
     fail "没有检测到图形会话（DISPLAY / WAYLAND_DISPLAY 都是空）。
-终端里可以自检：python3 __SRC__ --check"
+终端里可以自检：__SRC__ --check"
 fi
 exec python3 "$src" "$@"
 LAUNCHER
 
-sed -i "s|__SRC__|$src_dir/pa-uninstaller.py|g" "$bin_dir/pa-uninstaller"
+sed -i "s|__SRC__|$src_dir/pa-uninstaller|g" "$bin_dir/pa-uninstaller"
 chmod 755 "$bin_dir/pa-uninstaller"
 
 # 应用菜单入口（Exec 指向启动器）

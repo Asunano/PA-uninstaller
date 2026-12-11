@@ -132,16 +132,43 @@ GUI 层与后端解耦（列表、排序、搜索、详情、残留扫描都是�
 pacman → apt 的逐项映射（含两个真坑：apt 没有“安装日期”，`required_by` 要么慢要么不精确）
 见 [docs/BACKENDS.md](docs/BACKENDS.md)。
 
-## 文件与依赖
+## 代码结构
 
 ```
-pa-uninstaller.py          主程序（单文件，PyQt5，当前仅 pacman 后端）
-pa-uninstaller.desktop     应用菜单入口模板
-install.sh                 安装到 ~/.local/bin + ~/.local/share/applications
-docs/BACKENDS.md           后端接口与 apt 映射（设计稿，未实现）
+pa-uninstaller                 源码入口（也可 python3 -m pa_uninstaller）
+pa_uninstaller/
+├── __init__.py                版本与仓库常量
+├── __main__.py                python -m pa_uninstaller
+├── app.py                     QApplication、UI 缩放、主窗口
+├── updates.py                 GitHub 更新检查（QThread + urllib）
+├── core/
+│   ├── format.py              大小/日期/依赖串格式化（无 Qt 依赖）
+│   ├── metrics.py             UI 缩放系数：px() / pt()
+│   ├── tools.py               外部命令路径探测（pacman/pkexec/run0/sudo/rm）
+│   ├── fs.py                  目录大小统计
+│   ├── leftovers.py           残留路径模板
+│   ├── privilege.py           提权后端 + 终端兜底
+│   └── workers.py             后台线程（包加载、图标预热）
+├── backends/
+│   └── pacman.py              pacman 后端：pacman -Qi 解析、本地库扫描、JSON 缓存
+└── ui/
+    ├── icons.py               图标主题探测、PNG 优先、SVG 光栅化
+    ├── models.py              表格模型 + 过滤/排序代理
+    ├── dialogs.py             执行输出 / 关于 / 包内文件 / 残留对话框
+    └── main_window.py         主窗口与卸载流程
+pa-uninstaller.desktop         应用菜单入口模板
+install.sh                     安装到 ~/.local/bin + ~/.local/share/applications
+docs/BACKENDS.md               后端接口与 apt 映射（设计稿）
 ```
 
-依赖：`python-pyqt5`、`polkit` + `polkit-kde-agent`（KDE 自带）、`librsvg`（`rsvg-convert`，仅用于 SVG 图标转换；
+模块边界：`core/` 不依赖 Qt Widgets（`metrics` 只用到 `QApplication.primaryScreen`），
+`backends/` 不依赖 UI，`ui/` 依赖 core 与 backends；接新包管理器只需新增 `backends/<x>.py`。
+
+测试（不依赖 Qt）：`python3 -m unittest discover -s tests`。
+
+## 依赖
+
+、`polkit` + `polkit-kde-agent`（KDE 自带）、`librsvg`（`rsvg-convert`，仅用于 SVG 图标转换；
 缺失时退回 PNG/主题图标，功能不受影响）。
 
 卸载这个工具本身：删掉 `~/.local/bin/pa-uninstaller`、`~/.local/share/applications/pa-uninstaller.desktop`

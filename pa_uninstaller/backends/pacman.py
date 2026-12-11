@@ -1,0 +1,239 @@
+"""pacman 后端：读本地库、解析 pacman -Qi、扫描桌面应用与图标名、缓存。"""
+
+import json
+import os
+import re
+import subprocess
+
+from ..core.format import format_date, human_size, parse_size, split_names
+from ..core.paths import CACHE_HOME, DB_CACHE_FILE, DB_CACHE_VERSION
+from ..core.tools import LC_ENV, LOCAL_DB, PACMAN
+
+CORE_PKGS = {"pacman", "glibc", "systemd", "bash", "filesystem", "coreutils", "linux", "pacman-mirrors"}
+
+
+def load_packages() -> list:
+    result = subprocess.run([PACMAN, "-Qi"], capture_output=True, text=True, env=LC_ENV)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "pacman -Qi 执行失败")
+
+    packages = []
+    for block in re.split(r"\n[ \t]*\n", result.stdout.strip()):
+        info = {}
+        for line in block.splitlines():
+            key, sep, value = line.partition(":")
+            if sep:
+                info[key.strip()] = value.strip()
+        name = info.get("Name")
+        if not name:
+            continue
+        reason = info.get("Install Reason", "")
+        installed_from = (info.get("Installed From") or "").strip()
+        packages.append(
+            {
+                "name": name,
+                "version": info.get("Version", ""),
+                "desc": info.get("Description", ""),
+                "size": parse_size(info.get("Installed Size", "")),
+                "reason": reason,
+                "explicit": reason.startswith("Explicitly"),
+                "required_by": split_names(info.get("Required By", "")),
+                "optional_for": split_names(info.get("Optional For", "")),
+                "depends": split_names(info.get("Depends On", "")),
+                "provides": split_names(info.get("Provides", "")),
+                "repo": "本地/未知" if installed_from in ("", "None") else installed_from,
+                "install_date": format_date(info.get("Install Date", "")),
+            }
+        )
+        # 预计算：搜索串、显示串、排序键（避免每次按键/每帧/每次比较重复算）
+        pkg = packages[-1]
+        pkg["search_text"] = (pkg["name"] + " " + pkg["desc"]).lower()
+        pkg["size_text"] = human_size(pkg["size"])
+        pkg["date_short"] = pkg["install_date"][:10]
+        pkg["kind_text"] = "显式" if pkg["explicit"] else "依赖"
+        pkg["sort_keys"] = (pkg["name"].lower(), pkg["version"], pkg["size"],
+                            pkg["install_date"], pkg["explicit"], pkg["desc"].lower())
+    packages.sort(key=lambda p: p["name"])
+    return packages
+
+
+def local_db_index() -> dict:
+    index = {}
+    try:
+        entries = os.listdir(LOCAL_DB)
+    except OSError:
+        return index
+    for entry in entries:
+        if os.path.isdir(os.path.join(LOCAL_DB, entry)):
+            index.setdefault(entry.rsplit("-", 2)[0], os.path.join(LOCAL_DB, entry))
+    return index
+
+
+def package_files(name: str, index=None) -> list:
+    index = index or local_db_index()
+    entry = index.get(name)
+    if not entry:
+        return []
+    files = []
+    try:
+        with open(os.path.join(entry, "files"), encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                line = line.rstrip("\n")
+                if line.startswith("%"):
+                    if line == "%FILES%":
+                        continue
+                    break
+                if line:
+                    files.append("/" + line)
+    except OSError:
+        pass
+    return files
+
+
+def _desktop_entry_info(path: str) -> dict:
+    """读 [Desktop Entry] 段里的键值（Icon/Type/Terminal/NoDisplay/Hidden/Name）。"""
+    info = {}
+    in_entry = False
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("["):
+                    in_entry = line == "[Desktop Entry]"
+                    continue
+                if in_entry and "=" in line and not line.startswith("#"):
+                    key, _, value = line.partition("=")
+                    info.setdefault(key.strip(), value.strip())
+    except OSError:
+        return {}
+    return info
+
+
+def _is_desktop_app(info: dict) -> bool:
+    """判定“桌面应用”：GUI 程序，排除 NoDisplay/Hidden 和只能在终端里跑的。"""
+    if info.get("Type") != "Application":
+        return False
+    if info.get("NoDisplay", "").lower() == "true":
+        return False
+    if info.get("Hidden", "").lower() == "true":
+        return False
+    if not info.get("Name"):
+        return False
+    if info.get("Terminal", "false").lower() == "true":
+        return False
+    return True
+
+
+ICON_EXTS = (".png", ".svg", ".xpm")
+
+
+ICON_DIR_HINTS = ("usr/share/icons/", "usr/share/pixmaps/", "opt/")
+
+
+def _db_fingerprint(entries):
+    """本地库指纹：条目数 + 最新 mtime。安装/升级/卸载都会让它变化。"""
+    newest = 0
+    for entry in entries:
+        try:
+            newest = max(newest, os.path.getmtime(os.path.join(LOCAL_DB, entry)))
+        except OSError:
+            continue
+    return [len(entries), int(newest)]
+
+
+def _db_entries():
+    try:
+        return [e for e in os.listdir(LOCAL_DB) if os.path.isdir(os.path.join(LOCAL_DB, e))]
+    except OSError:
+        return []
+
+
+def read_db_cache(fingerprint):
+    """读缓存；指纹不匹配或文件坏了返回 None。"""
+    try:
+        with open(DB_CACHE_FILE, encoding="utf-8") as fh:
+            cached = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if cached.get("version") != DB_CACHE_VERSION or cached.get("fp") != fingerprint:
+        return None
+    return {
+        "packages": cached["packages"],
+        "icons": cached["icons"],
+        "desktop": set(cached["desktop"]),
+        "index": cached.get("index", {}),
+    }
+
+
+def write_db_cache(fingerprint, packages, icons, desktop, index):
+    try:
+        os.makedirs(CACHE_HOME, exist_ok=True)
+        tmp = DB_CACHE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"version": DB_CACHE_VERSION, "fp": fingerprint, "packages": packages,
+                       "icons": icons, "desktop": sorted(desktop), "index": index}, fh)
+        os.replace(tmp, DB_CACHE_FILE)
+    except OSError:
+        pass
+
+
+def scan_local_db():
+    """扫 pacman 本地库（带缓存）：返回 (包名->图标, 桌面应用集合, 图标文件索引)。"""
+    entries = _db_entries()
+    if not entries:
+        return {}, set(), {}
+    fingerprint = _db_fingerprint(entries)
+    cached = read_db_cache(fingerprint)
+    if cached is not None:
+        return cached["icons"], cached["desktop"], cached["index"]
+    icons, desktop, index = _scan_local_db_uncached(entries)
+    write_db_cache(fingerprint, [], icons, desktop, index)
+    return icons, desktop, index
+
+
+def _scan_local_db_uncached(entries):
+    icons = {}
+    desktop = set()
+    index = {}
+    for entry in entries:
+        entry_path = os.path.join(LOCAL_DB, entry)
+        if not os.path.isdir(entry_path):
+            continue
+        name = entry.rsplit("-", 2)[0]
+        try:
+            with open(os.path.join(entry_path, "files"), encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    line = line.rstrip()
+                    if line.startswith("%"):
+                        if line == "%FILES%":
+                            continue
+                        break
+                    if line.startswith("usr/share/applications/") and line.endswith(".desktop"):
+                        info = _desktop_entry_info("/" + line)
+                        if _is_desktop_app(info):
+                            desktop.add(name)
+                            if name not in icons and info.get("Icon"):
+                                icons[name] = info["Icon"]
+                        elif name not in icons and info.get("Icon"):
+                            icons[name] = info["Icon"]      # “全部包”里也有图标可看
+                    elif line.endswith(ICON_EXTS) and any(hint in line for hint in ICON_DIR_HINTS):
+                        base = os.path.basename(line)
+                        index.setdefault(os.path.splitext(base)[0], "/" + line)
+        except OSError:
+            continue
+    return icons, desktop, index
+
+
+def scan_package_icons():
+    """兼容自检用：只要图标字典。"""
+    return scan_local_db()[0]
+
+
+def package_owner(path: str):
+    try:
+        result = subprocess.run([PACMAN, "-Qo", path], capture_output=True, text=True, env=LC_ENV)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
