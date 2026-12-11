@@ -44,8 +44,9 @@ pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
 
 ## 启动速度与默认视图
 
-窗口先画出来（首帧 0.02 s），数据在后台线程里读：`pacman -Qi` 343 ms，本地库走缓存 12 ms，
-约 0.4 s 后列表填满（首次运行要多花 150 ms 扫一次本地库并写缓存）；
+窗口先画出来（首帧 0.02 s），数据在后台线程里读。
+本地库解析结果整体缓存（含包列表）：**热启动 58 ms** 到列表可交互；冷启动 0.6 s
+（`pacman -Qi` 334 ms + 扫本地库 150 ms + 写缓存 38 ms）；
 默认只列**桌面应用**（图形程序：带 .desktop、非 NoDisplay/Hidden、非 Terminal=true；本机 1695 个包里 60 个），
 库、编译依赖这些不挡路，需要时切「全部包」。
 判定规则（不靠包名猜，读的是包里的 `.desktop`）：`Type=Application`、无 `NoDisplay`/`Hidden`、且 `Terminal` 不是 `true`。
@@ -55,6 +56,28 @@ pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
 之前那版窗口黑屏 ~3 s，原因是 `QTableWidget` 上逐格 `setIcon` 把主线程占住了；
 现在换成 `QAbstractTableModel` + `QSortFilterProxyModel` + `QTableView`：
 不预建 1696×6 个 widget、图标按需取、搜索和排序都在模型层完成。
+
+## 交互性能（1694 个包实测）
+
+| 操作 | 耗时 |
+|---|---|
+| 搜索每按一键（过滤 + 状态栏 + 重绘） | 1–3 ms |
+| 点表头排序（C 层 `sorted(key=)` 重排模型） | 1.1 ms；20 000 行 15 ms（改前 ~300 ms） |
+| 勾选一行 → 状态栏刷新 | 0.01 ms（增量计数，改前 2.5 ms/1694 行） |
+
+过滤不再触发重排：`QSortFilterProxyModel` 关掉 `dynamicSortFilter`，排序由源模型负责，
+所以打字时只做过滤这一件事。
+
+## 界面（小屏幕友好）
+
+- 行高 32 px、表格字号 10.5 pt、表头 34 px；底部按钮统一 30 px。
+- 窗口默认按屏幕可用区域的 92% × 90% 打开，最小 620 × 400。
+- 窄窗口自动让位：宽度 < 1000 隐藏「安装日期」，< 880 再隐藏「类型」，< 740 再隐藏「版本」；
+  包名和描述always 保留。
+- 底部标签压短（删依赖 / 删配置 / 级联 / 全选 / 清空 / 孤儿包），说明放 tooltip。
+- 窗口大小、分隔条、列宽存 `QSettings`（`~/.config/pacman-uninstaller/ui.conf`），下次原样恢复；
+  恢复的尺寸超过当前屏幕会被裁剪。
+- 开了 `AA_EnableHighDpiScaling` / `AA_UseHighDpiPixmaps`，缩放 125% / 150% 不会糊。
 
 ## 三个踩过的坑（现在都修了）
 
@@ -85,8 +108,8 @@ pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
 
 ## 缓存
 
-- `~/.cache/pacman-uninstaller/localdb.json`：本地库扫描结果（图标名、桌面应用集合、图标文件索引）。
-  指纹是「条目数 + 最新 mtime」，装/卸/升级包会自动失效重建；删掉它只会让下次启动慢 150 ms。
+- `~/.cache/pacman-uninstaller/localdb.json`：本地库解析结果（包列表 + 图标名 + 桌面应用集合 + 图标文件索引，约 3.3 MB）。
+  指纹是「条目数 + 最新 mtime」，装/卸/升级包会自动失效重建；删掉它只会让下次启动慢 0.6 s。
 - `~/.cache/pacman-uninstaller/icons/`：SVG 光栅化出来的 PNG（95 个图标约 200 KB）。
 
 ## 文件与依赖

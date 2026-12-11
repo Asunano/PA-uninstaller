@@ -29,6 +29,7 @@ import sys
 
 from PyQt5.QtCore import (
     QAbstractTableModel,
+    QSettings,
     QModelIndex,
     QProcess,
     QSize,
@@ -110,7 +111,7 @@ CACHE_HOME = os.path.join(
     os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "pacman-uninstaller")
 ICON_CACHE_DIR = os.path.join(CACHE_HOME, "icons")
 DB_CACHE_FILE = os.path.join(CACHE_HOME, "localdb.json")
-DB_CACHE_VERSION = 1
+DB_CACHE_VERSION = 2
 
 
 def sudo_passwordless():
@@ -128,7 +129,9 @@ class Elevation:
     def __init__(self):
         self.kind = None
         self.prefix = []
-        if PKEXEC:
+        if os.geteuid() == 0:
+            self.kind, self.prefix = "root", []
+        elif PKEXEC:
             self.kind, self.prefix = "pkexec", [PKEXEC]
         elif RUN0:
             self.kind, self.prefix = "run0", [RUN0]
@@ -170,12 +173,24 @@ def find_terminal():
     return None
 
 
+def terminal_privilege_prefix():
+    """终端里用什么提权：有 sudo 用 sudo，否则 pkexec / run0。"""
+    if SUDO:
+        return "sudo"
+    if PKEXEC:
+        return "pkexec"
+    if RUN0:
+        return "run0"
+    return ""
+
+
 def open_in_terminal(args):
     found = find_terminal()
     if not found:
         return False
     path, prefix = found
-    command = "sudo " + " ".join(shlex.quote(arg) for arg in args)
+    leader = terminal_privilege_prefix()
+    command = (leader + " " if leader else "") + " ".join(shlex.quote(arg) for arg in args)
     script = command + "; status=$?; printf '\\n[退出码 %s] 按回车关闭…' \"$status\"; read -r _"
     QProcess.startDetached(path, list(prefix) + ["bash", "-lc", script])
     return True
@@ -497,36 +512,57 @@ def _db_fingerprint(entries):
     return [len(entries), int(newest)]
 
 
-def scan_local_db():
-    """扫 pacman 本地库（带缓存）：返回 (包名->图标, 桌面应用集合, 图标文件索引)。"""
-    global _ICON_FILE_INDEX
+def _db_entries():
     try:
-        entries = [e for e in os.listdir(LOCAL_DB)
-                   if os.path.isdir(os.path.join(LOCAL_DB, e))]
+        return [e for e in os.listdir(LOCAL_DB) if os.path.isdir(os.path.join(LOCAL_DB, e))]
     except OSError:
-        return {}, set(), {}
+        return []
 
-    fingerprint = _db_fingerprint(entries)
+
+def read_db_cache(fingerprint):
+    """读缓存；指纹不匹配或文件坏了返回 None。"""
+    global _ICON_FILE_INDEX
     try:
         with open(DB_CACHE_FILE, encoding="utf-8") as fh:
             cached = json.load(fh)
-        if cached.get("version") == DB_CACHE_VERSION and cached.get("fp") == fingerprint:
-            _ICON_FILE_INDEX = cached["index"]
-            return cached["icons"], set(cached["desktop"]), _ICON_FILE_INDEX
-    except (OSError, ValueError, KeyError):
-        pass
+    except (OSError, ValueError):
+        return None
+    if cached.get("version") != DB_CACHE_VERSION or cached.get("fp") != fingerprint:
+        return None
+    _ICON_FILE_INDEX = cached.get("index", {})
+    return {
+        "packages": cached["packages"],
+        "icons": cached["icons"],
+        "desktop": set(cached["desktop"]),
+        "index": _ICON_FILE_INDEX,
+    }
 
-    icons, desktop, index = _scan_local_db_uncached(entries)
-    _ICON_FILE_INDEX = index
+
+def write_db_cache(fingerprint, packages, icons, desktop, index):
     try:
         os.makedirs(CACHE_HOME, exist_ok=True)
         tmp = DB_CACHE_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"version": DB_CACHE_VERSION, "fp": fingerprint, "icons": icons,
-                       "desktop": sorted(desktop), "index": index}, fh)
+            json.dump({"version": DB_CACHE_VERSION, "fp": fingerprint, "packages": packages,
+                       "icons": icons, "desktop": sorted(desktop), "index": index}, fh)
         os.replace(tmp, DB_CACHE_FILE)
     except OSError:
         pass
+
+
+def scan_local_db():
+    """扫 pacman 本地库（带缓存）：返回 (包名->图标, 桌面应用集合, 图标文件索引)。"""
+    global _ICON_FILE_INDEX
+    entries = _db_entries()
+    if not entries:
+        return {}, set(), {}
+    fingerprint = _db_fingerprint(entries)
+    cached = read_db_cache(fingerprint)
+    if cached is not None:
+        return cached["icons"], cached["desktop"], cached["index"]
+    icons, desktop, index = _scan_local_db_uncached(entries)
+    _ICON_FILE_INDEX = index
+    write_db_cache(fingerprint, [], icons, desktop, index)
     return icons, desktop, index
 
 
@@ -606,10 +642,19 @@ class PackageLoader(QThread):
 
     def run(self):
         try:
-            payload = {"packages": load_packages()}
-            icons, desktop, _index = scan_local_db()
-            payload["icons"] = icons
-            payload["desktop"] = desktop
+            entries = _db_entries()
+            fingerprint = _db_fingerprint(entries) if entries else [0, 0]
+            cached = read_db_cache(fingerprint) if entries else None
+            if cached is not None and cached.get("packages"):
+                self.loaded.emit(cached, None)
+                return
+
+            packages = load_packages()
+            icons, desktop, index = _scan_local_db_uncached(entries)
+            payload = {"packages": packages, "icons": icons,
+                       "desktop": desktop, "index": index}
+            if entries:
+                write_db_cache(fingerprint, packages, icons, desktop, index)
             self.loaded.emit(payload, None)
         except Exception as exc:  # noqa: BLE001
             self.loaded.emit(None, str(exc))
@@ -731,6 +776,15 @@ class PackageModel(QAbstractTableModel):
     def name_at(self, row):
         return self.rows[row]["name"]
 
+    def sort_rows(self, column, order):
+        """直接在 Python 列表上用 C 层 sorted(key=) 排序，绕开 proxy 的逐次 Python 比较。"""
+        if not self.rows:
+            return
+        reverse = order == Qt.DescendingOrder
+        self.layoutAboutToBeChanged.emit()
+        self.rows.sort(key=lambda pkg: pkg["sort_keys"][column], reverse=reverse)
+        self.layoutChanged.emit()
+
 
 MODE_DESKTOP, MODE_ALL, MODE_EXPLICIT, MODE_DEP = range(4)
 
@@ -741,6 +795,7 @@ class PackageFilterProxy(QSortFilterProxyModel):
         self.keywords = []
         self.mode = MODE_DESKTOP
         self.desktop = set()
+        self.setDynamicSortFilter(False)     # 排序交给源模型，过滤时不再重排
 
     def set_filters(self, keywords, mode):
         self.keywords = keywords
@@ -765,6 +820,11 @@ class PackageFilterProxy(QSortFilterProxyModel):
                 if word not in haystack:
                     return False
         return True
+
+    def sort(self, column, order=Qt.AscendingOrder):
+        model = self.sourceModel()
+        if model is not None:
+            model.sort_rows(column, order)
 
     def lessThan(self, left, right):
         rows = self.sourceModel().rows
@@ -804,8 +864,7 @@ class CommandDialog(QDialog):
         self.close_button.clicked.connect(self.accept)
         layout.addWidget(self.buttons)
 
-        self._append("$ " + " ".join(cmd) + "\n")
-        self._append("（若弹出授权窗口，请输入密码；已带 --noconfirm，不会再问 [Y/n]）\n\n")
+        self._append("$ " + " ".join(cmd) + "\n\n")
 
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
@@ -843,11 +902,7 @@ class CommandDialog(QDialog):
             self._append("\n[完成] 退出码 0\n")
             self.setWindowTitle("执行完成")
         else:
-            self._append(
-                "\n[失败] 退出码 %s。常见原因：授权被拒绝、包仍被依赖、或数据库被其他进程锁定。\n"
-                "可以按“复制命令”，到终端用 sudo 重跑看详细信息。\n"
-                % ("未知" if not normal else code)
-            )
+            self._append("\n[失败] 退出码 %s\n" % ("未知" if not normal else code))
             self.setWindowTitle("执行失败")
         self._unlock()
 
@@ -1014,7 +1069,10 @@ class Uninstaller(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Pacman 卸载器")
-        self.resize(1180, 760)
+        self.settings = QSettings("pacman-uninstaller", "ui")
+        screen = QApplication.primaryScreen().availableGeometry()
+        self.resize(min(1180, int(screen.width() * 0.92)), min(790, int(screen.height() * 0.9)))
+        self.setMinimumSize(620, 400)
         self.packages = {}
         self.desktop_packages = set()
         self._visible_checked = 0
@@ -1036,6 +1094,7 @@ class Uninstaller(QMainWindow):
         self.search = QLineEdit(self)
         self.search.setPlaceholderText("搜索包名或描述，空格分隔多个关键词（Ctrl+F）")
         self.search.setClearButtonEnabled(True)
+        self.search.setMinimumHeight(30)
         self.search.textChanged.connect(self.apply_filter)
         bar.addWidget(self.search, 1)
 
@@ -1053,7 +1112,8 @@ class Uninstaller(QMainWindow):
         root.addLayout(bar)
 
         # ---- 列表 + 详情
-        splitter = QSplitter(Qt.Vertical, self)
+        self.splitter = QSplitter(Qt.Vertical, self)
+        splitter = self.splitter
         root.addWidget(splitter, 1)
 
         self.model = PackageModel(self)
@@ -1072,14 +1132,18 @@ class Uninstaller(QMainWindow):
         self.table.setSortingEnabled(True)
         self.table.sortByColumn(COL_NAME, Qt.AscendingOrder)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(26)
+        self.table.verticalHeader().setDefaultSectionSize(32)
         self.table.setIconSize(QSize(24, 24))
+        table_font = self.table.font()
+        table_font.setPointSizeF(10.5)
+        self.table.setFont(table_font)
         self.table.setShowGrid(False)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.show_context_menu)
         self.table.doubleClicked.connect(self.toggle_index_check)
         self.table.selectionModel().currentChanged.connect(self.show_details)
         header = self.table.horizontalHeader()
+        header.setFixedHeight(34)
         for column in range(5):
             header.setSectionResizeMode(column, QHeaderView.Interactive)
         header.setSectionResizeMode(COL_DESC, QHeaderView.Stretch)
@@ -1093,31 +1157,33 @@ class Uninstaller(QMainWindow):
         self.details = QTextBrowser(self)
         self.details.setOpenExternalLinks(True)
         self.details.setMinimumHeight(120)
-        self.details.setStyleSheet("QTextBrowser { padding: 4px 8px; }")
+        self.details.setStyleSheet("QTextBrowser { padding: 6px 10px; font-size: 10.5pt; }")
         splitter.addWidget(self.details)
         splitter.setSizes([470, 210])
 
         # ---- 底部操作区
         options = QHBoxLayout()
-        self.cb_rs = QCheckBox("同时删掉不再需要的依赖 (-Rs)", self)
+        self.cb_rs = QCheckBox("删依赖 (-Rs)", self)
         self.cb_rs.setChecked(True)
         self.cb_rs.setToolTip("pacman 会顺带删除只被这些包依赖的包")
-        self.cb_n = QCheckBox("不保留配置文件 (-n)", self)
+        self.cb_n = QCheckBox("删配置 (-n)", self)
         self.cb_n.setToolTip("默认会留 .pacsave 备份；勾选后直接删除配置文件")
-        self.cb_rc = QCheckBox("级联删除 (-Rc)", self)
+        self.cb_rc = QCheckBox("级联 (-Rc)", self)
         self.cb_rc.setToolTip("连带删除依赖这些包的其他包，危险")
         for box in (self.cb_rs, self.cb_n, self.cb_rc):
             options.addWidget(box)
         options.addStretch(1)
 
-        self.btn_check_all = QPushButton("全选当前列表", self)
+        self.btn_check_all = QPushButton("全选", self)
+        self.btn_check_all.setToolTip("勾选当前筛选出来的所有包")
         self.btn_check_all.clicked.connect(lambda: self.set_all_checked(True))
         options.addWidget(self.btn_check_all)
-        self.btn_clear = QPushButton("清空选择", self)
+        self.btn_clear = QPushButton("清空", self)
+        self.btn_clear.setToolTip("清空所有勾选（含当前筛选之外的）")
         self.btn_clear.clicked.connect(lambda: self.set_all_checked(False, only_visible=False))
         options.addWidget(self.btn_clear)
 
-        self.btn_orphans = QPushButton(QIcon.fromTheme("edit-clear"), "清理孤儿包", self)
+        self.btn_orphans = QPushButton(QIcon.fromTheme("edit-clear"), "孤儿包", self)
         self.btn_orphans.setToolTip("删除没有任何包依赖、也不是你自己显式安装的残留包")
         self.btn_orphans.clicked.connect(self.clean_orphans)
         options.addWidget(self.btn_orphans)
@@ -1133,6 +1199,10 @@ class Uninstaller(QMainWindow):
         options.addWidget(self.btn_remove)
         root.addLayout(options)
 
+        for button in (self.btn_refresh, self.btn_check_all, self.btn_clear,
+                       self.btn_orphans, self.btn_remove):
+            button.setMinimumHeight(30)
+
         self.status = QLabel("正在读取软件包列表…", self)
         root.addWidget(self.status)
 
@@ -1141,6 +1211,7 @@ class Uninstaller(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Return"), self, self.remove_selected)
 
         self.show_placeholder()
+        self.restore_layout()
         # 关键：先把空窗口画出来，再开始读数据
         QTimer.singleShot(0, self.reload)
 
@@ -1168,6 +1239,8 @@ class Uninstaller(QMainWindow):
         self.db_index = local_db_index()
         self.proxy.set_desktop(self.desktop_packages)
         self.model.set_packages(packages)
+        header = self.table.horizontalHeader()
+        self.model.sort_rows(header.sortIndicatorSection(), header.sortIndicatorOrder())
         self.apply_filter()
         self.start_icon_warmup()
 
@@ -1334,6 +1407,46 @@ class Uninstaller(QMainWindow):
             "右键有更多操作（强制卸载、打开安装目录、查看包内文件、导出列表…）。</div>"
         )
 
+    # ------------------------------------------------------------------ 布局
+
+    def restore_layout(self):
+        geometry = self.settings.value("geometry")
+        if geometry is not None:
+            self.restoreGeometry(geometry)
+            available = QApplication.primaryScreen().availableGeometry()
+            if self.width() > available.width() or self.height() > available.height():
+                self.resize(min(self.width(), int(available.width() * 0.92)),
+                            min(self.height(), int(available.height() * 0.9)))
+        self.apply_responsive(self.width())
+        sizes = self.settings.value("splitter")
+        if isinstance(sizes, list) and len(sizes) == 2:
+            try:
+                self.splitter.setSizes([int(sizes[0]), int(sizes[1])])
+            except (TypeError, ValueError):
+                pass
+        widths = self.settings.value("columns")
+        if isinstance(widths, list) and len(widths) == len(HEADERS):
+            for column, width in enumerate(widths):
+                try:
+                    self.table.setColumnWidth(column, int(width))
+                except (TypeError, ValueError):
+                    pass
+
+    def save_layout(self):
+        self.settings.setValue("geometry", self.saveGeometry())
+        self.settings.setValue("splitter", self.splitter.sizes())
+        self.settings.setValue("columns", [self.table.columnWidth(c) for c in range(len(HEADERS))])
+
+    def apply_responsive(self, width):
+        """窄窗口下先隐藏次要列，保证包名/描述不被挤没。"""
+        self.table.setColumnHidden(COL_DATE, width < 1000)
+        self.table.setColumnHidden(COL_KIND, width < 880)
+        self.table.setColumnHidden(COL_VERSION, width < 740)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.apply_responsive(self.width())
+
     def shutdown(self):
         """线程还在跑就退出会触发 QThread 析构崩溃，这里先等它们结束。"""
         for thread in (self.loader, self.warmup):
@@ -1341,6 +1454,7 @@ class Uninstaller(QMainWindow):
                 thread.wait(3000)
 
     def closeEvent(self, event):
+        self.save_layout()
         self.shutdown()
         super().closeEvent(event)
 
@@ -1605,6 +1719,8 @@ def main():
                  len(icons), len(local_db_index())))
         return 0
 
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     if not shutil.which("pacman"):
         QMessageBox.critical(
