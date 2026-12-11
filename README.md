@@ -39,12 +39,13 @@ pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
 4. 成功后询问「要不要扫残留」：
    - 扫描 `~/.config/<包名>`、`~/.cache/<包名>`、`/etc/<包名>`、`/opt/<包名>`、`/usr/{lib,share}/<包名>` 等位置
    - 剔除仍被其他包占用的路径（`pacman -Qo` 校验），列出大小、可勾选删除
-   - 用户目录直接删；系统目录再走一次授权，用 `pkexec rm -rf -- <路径>`
+   - 用户目录直接删；系统目录再走一次授权（`pkexec`/`run0`/`sudo`，按可用性自动选）`rm -rf -- <路径>`
    - pacman 输出里出现的 `.pacsave` 备份也会一并列进清单
 
 ## 启动速度与默认视图
 
-窗口先画出来（首帧 0.02 s），数据在后台线程里读，约 0.6 s 后列表填满；
+窗口先画出来（首帧 0.02 s），数据在后台线程里读：`pacman -Qi` 343 ms，本地库走缓存 12 ms，
+约 0.4 s 后列表填满（首次运行要多花 150 ms 扫一次本地库并写缓存）；
 默认只列**桌面应用**（图形程序：带 .desktop、非 NoDisplay/Hidden、非 Terminal=true；本机 1695 个包里 60 个），
 库、编译依赖这些不挡路，需要时切「全部包」。
 判定规则（不靠包名猜，读的是包里的 `.desktop`）：`Type=Application`、无 `NoDisplay`/`Hidden`、且 `Terminal` 不是 `true`。
@@ -68,12 +69,25 @@ pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
 
 ## 实现要点
 
-- 数据只取一次：`LC_ALL=C pacman -Qi`（约 0.35 s，1696 个包，含「依赖它」字段），
+- 数据只取一次：`LC_ALL=C pacman -Qi`（约 0.34 s，1695 个包，含「依赖它」字段），
   之后搜索/筛选/排序全在内存完成，不会每敲一个字 fork 一个 pacman。
+- 每行在加载时预计算了搜索串（小写 `名字+描述`）、显示串和排序键，
+  所以过滤/排序/绘制都不再重复拼字符串：1695 行下搜索每次按键 2–6 ms、勾选 0.06 ms。
 - 日期解析不用 `strptime`：它按进程 locale 解析 `%a/%b`，中文环境下必然失败。
-- 提权走 `pkexec`，密码不经过本程序；失败时窗口里可「复制命令」，到终端用 `sudo` 重跑。
+- 提权后端自动探测：`pkexec`（图形授权）→ `run0`（systemd）→ 免密 `sudo` → 手动兜底；
+  密码不经过本程序。授权失败（比如没有 polkit 认证代理）时会弹出「复制命令 / 在终端中运行」，
+  自动挑当前桌面存在的终端（konsole / alacritty / gnome-terminal / xfce4-terminal / kitty / foot …）。
+- 图标主题按机器配置探测：先读 KDE `kdeglobals`，再读 GTK3/GTK4 `settings.ini`，最后试 `gsettings`；
+  搜索路径来自 `XDG_DATA_DIRS`，所以 GNOME/XFCE 的 `Adwaita`/`Papirus` 也能用。
+  光栅化依次尝试 `rsvg-convert` / `inkscape` / ImageMagick `convert`，都没有就退化成通用图标。
 - 删除采用 `pacman -Rs`（可切换），不做任何绕过依赖检查的操作——除显式的「强制卸载 -dd」，
   那个入口带强烈警告，且默认按钮是「取消」。
+
+## 缓存
+
+- `~/.cache/pacman-uninstaller/localdb.json`：本地库扫描结果（图标名、桌面应用集合、图标文件索引）。
+  指纹是「条目数 + 最新 mtime」，装/卸/升级包会自动失效重建；删掉它只会让下次启动慢 150 ms。
+- `~/.cache/pacman-uninstaller/icons/`：SVG 光栅化出来的 PNG（95 个图标约 200 KB）。
 
 ## 文件与依赖
 
