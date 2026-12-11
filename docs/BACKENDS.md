@@ -1,12 +1,12 @@
 # 后端与扩展性检查
 
-> 结论先行：目前代码**只实现 pacman 后端**，没有抽象层。要接 apt / dnf，需要先把
+> 结论先行：目前代码**只实现 pacman 后端**（代码已按 core/backends/ui 拆包，但后端接口还没抽象）。要接 apt / dnf，需要先把
 > pacman 知识收进一个后端类，再把 UI 里的卸载选项改成由后端声明。下面是现状审计、
 > 建议接口，以及 pacman → apt 的逐项映射（含两个真正的坑）。
 
 ## 1. 现状：pacman 知识散落在哪
 
-| 位置（当前单文件） | 作用 | 换成别的包管理器要替换什么 |
+| 位置（pa_uninstaller/…） | 作用 | 换成别的包管理器要替换什么 |
 |---|---|---|
 | `PACMAN` / `RM` / `PKEXEC` / `RUN0` / `SUDO` 常量 | 工具路径探测 | 命令名（`apt-get`、`dnf`）与子命令差异 |
 | `load_packages()` | 解析 `LC_ALL=C pacman -Qi` 的 12 个字段 | 列表来源：`dpkg-query -W -f=...`、`dnf list` |
