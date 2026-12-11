@@ -1,4 +1,4 @@
-# Pacman 卸载器
+# PA-uninstaller
 
 CachyOS / Arch 上用来**图形化卸载已安装软件包**的小工具，交互参照 HiBit Uninstaller / Geek Uninstaller：
 带图标的包列表、可排序列、右键菜单、详情面板、强制卸载、卸载后的残留扫描。
@@ -9,7 +9,7 @@ CachyOS / Arch 上用来**图形化卸载已安装软件包**的小工具，交�
 
 ```bash
 ./install.sh          # 装到 ~/.local/bin + 应用菜单（不需要 root）
-pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
+pa-uninstaller    # 或从菜单搜「PA-uninstaller」
 ```
 
 | 操作 | 说明 |
@@ -85,7 +85,7 @@ pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
 - 窄窗口自动让位：宽度 < 920 隐藏「安装日期」，< 780 再隐藏「类型」，< 680 再隐藏「版本」；
   包名和描述始终保留；
 - 底部标签压短（删依赖 / 删配置 / 级联 / 全选 / 清空 / 孤儿包），说明放 tooltip；
-- 窗口大小、分隔条、列宽存 `QSettings`（`~/.config/pacman-uninstaller/ui.conf`），下次原样恢复；
+- 窗口大小、分隔条、列宽存 `QSettings`（`~/.config/pa-uninstaller/ui.conf`），下次原样恢复；
 - 开了 `AA_EnableHighDpiScaling` / `AA_UseHighDpiPixmaps`，系统缩放 125% / 150% 不会糊。
 
 ## 三个踩过的坑（现在都修了）
@@ -97,7 +97,7 @@ pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
   现在 `closeEvent` / `aboutToQuit` 都会等线程退出。
 - **图标全空白**：这台机器的 Qt5 只有 jpeg/gif/ico 图像插件，没有 `libqsvg.so`，
   而 Breeze 主题又只有 SVG 图标。现在优先找 PNG，找不到就用 `rsvg-convert` 把 SVG 转成 PNG
-  缓存在 `~/.cache/pacman-uninstaller/icons/`（95 个带图标的包，首次转换约 0.3 s，之后走缓存）。
+  缓存在 `~/.cache/pa-uninstaller/icons/`（95 个带图标的包，首次转换约 0.3 s，之后走缓存）。
 
 ## 实现要点
 
@@ -117,20 +117,29 @@ pacman-uninstaller    # 或从菜单搜「Pacman 卸载器」
 
 ## 缓存
 
-- `~/.cache/pacman-uninstaller/localdb.json`：本地库解析结果（包列表 + 图标名 + 桌面应用集合 + 图标文件索引，约 3.3 MB）。
+- `~/.cache/pa-uninstaller/localdb.json`：本地库解析结果（包列表 + 图标名 + 桌面应用集合 + 图标文件索引，约 3.3 MB）。
   指纹是「条目数 + 最新 mtime」，装/卸/升级包会自动失效重建；删掉它只会让下次启动慢 0.6 s。
-- `~/.cache/pacman-uninstaller/icons/`：SVG 光栅化出来的 PNG（95 个图标约 200 KB）。
+- `~/.cache/pa-uninstaller/icons/`：SVG 光栅化出来的 PNG（95 个图标约 200 KB）。
+
+## 后端与扩展性
+
+当前只实现 **pacman** 后端（Arch / CachyOS / Manjaro / EndeavourOS）。
+GUI 层与后端解耦（列表、排序、搜索、详情、残留扫描都是通用的），但要接 apt / dnf
+需要先把 pacman 知识收进 `PackageBackend` 接口——耦合点审计、建议接口、以及
+pacman → apt 的逐项映射（含两个真坑：apt 没有“安装日期”，`required_by` 要么慢要么不精确）
+见 [docs/BACKENDS.md](docs/BACKENDS.md)。
 
 ## 文件与依赖
 
 ```
-pacman-uninstaller.py          主程序（单文件，PyQt5）
-pacman-uninstaller.desktop     应用菜单入口模板
-install.sh                     安装到 ~/.local/bin + ~/.local/share/applications
+pa-uninstaller.py          主程序（单文件，PyQt5，当前仅 pacman 后端）
+pa-uninstaller.desktop     应用菜单入口模板
+install.sh                 安装到 ~/.local/bin + ~/.local/share/applications
+docs/BACKENDS.md           后端接口与 apt 映射（设计稿，未实现）
 ```
 
 依赖：`python-pyqt5`、`polkit` + `polkit-kde-agent`（KDE 自带）、`librsvg`（`rsvg-convert`，仅用于 SVG 图标转换；
 缺失时退回 PNG/主题图标，功能不受影响）。
 
-卸载这个工具本身：删掉 `~/.local/bin/pacman-uninstaller`、`~/.local/share/applications/pacman-uninstaller.desktop`
-和 `~/.cache/pacman-uninstaller/` 即可。
+卸载这个工具本身：删掉 `~/.local/bin/pa-uninstaller`、`~/.local/share/applications/pa-uninstaller.desktop`
+和 `~/.cache/pa-uninstaller/` 即可。

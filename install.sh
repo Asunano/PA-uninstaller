@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 把卸载器装到用户目录（不需要 root）：
-#   ~/.local/bin/pacman-uninstaller            启动器（先检查 python-pyqt5 / 图形会话）
+#   ~/.local/bin/pa-uninstaller            启动器（先检查 python-pyqt5 / 图形会话）
 #   ~/.local/share/applications/*.desktop      KDE / GNOME 应用菜单入口
 set -euo pipefail
 
@@ -9,12 +9,12 @@ bin_dir="$HOME/.local/bin"
 app_dir="$HOME/.local/share/applications"
 
 mkdir -p "$bin_dir" "$app_dir"
-chmod +x "$src_dir/pacman-uninstaller.py"
+chmod +x "$src_dir/pa-uninstaller.py"
 
 # 启动器：缺依赖 / 没有图形会话时给出能看懂的提示，而不是抛 traceback
 # 注意：先删掉旧文件/符号链接，否则 cat > 会写穿到链接目标（曾因此覆盖源码）
-rm -f "$bin_dir/pacman-uninstaller"
-cat > "$bin_dir/pacman-uninstaller" <<'LAUNCHER'
+rm -f "$bin_dir/pa-uninstaller"
+cat > "$bin_dir/pa-uninstaller" <<'LAUNCHER'
 #!/bin/sh
 src="__SRC__"
 fail() {
@@ -41,21 +41,21 @@ fi
 exec python3 "$src" "$@"
 LAUNCHER
 
-sed -i "s|__SRC__|$src_dir/pacman-uninstaller.py|g" "$bin_dir/pacman-uninstaller"
-chmod 755 "$bin_dir/pacman-uninstaller"
+sed -i "s|__SRC__|$src_dir/pa-uninstaller.py|g" "$bin_dir/pa-uninstaller"
+chmod 755 "$bin_dir/pa-uninstaller"
 
 # 应用菜单入口（Exec 指向启动器）
-sed "s|^Exec=.*|Exec=$bin_dir/pacman-uninstaller|" \
-    "$src_dir/pacman-uninstaller.desktop" > "$app_dir/pacman-uninstaller.desktop"
-chmod 644 "$app_dir/pacman-uninstaller.desktop"
+sed "s|^Exec=.*|Exec=$bin_dir/pa-uninstaller|" \
+    "$src_dir/pa-uninstaller.desktop" > "$app_dir/pa-uninstaller.desktop"
+chmod 644 "$app_dir/pa-uninstaller.desktop"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 fi
 
 echo "已安装："
-echo "  命令    : $bin_dir/pacman-uninstaller"
-echo "  菜单项  : $app_dir/pacman-uninstaller.desktop"
+echo "  命令    : $bin_dir/pa-uninstaller"
+echo "  菜单项  : $app_dir/pa-uninstaller.desktop"
 echo
 echo "运行环境检查："
 command -v rsvg-convert >/dev/null 2>&1 \

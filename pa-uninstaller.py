@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pacman-uninstaller —— 图形化卸载已安装的 pacman 软件包。
+"""pa-uninstaller —— 图形化卸载已安装的软件包（当前后端：pacman）。
 
 交互参考 HiBit Uninstaller / Geek Uninstaller：
   带图标的包列表、可排序列、右键菜单、详情面板、强制卸载、卸载后残留扫描。
@@ -121,7 +121,7 @@ def px(value):
     return int(round(value * UI_SCALE))
 
 CACHE_HOME = os.path.join(
-    os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "pacman-uninstaller")
+    os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "pa-uninstaller")
 ICON_CACHE_DIR = os.path.join(CACHE_HOME, "icons")
 DB_CACHE_FILE = os.path.join(CACHE_HOME, "localdb.json")
 DB_CACHE_VERSION = 2
@@ -1081,8 +1081,8 @@ class LeftoverDialog(QDialog):
 class Uninstaller(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Pacman 卸载器")
-        self.settings = QSettings("pacman-uninstaller", "ui")
+        self.setWindowTitle("PA-uninstaller")
+        self.settings = QSettings("PA-uninstaller", "ui")
         available = QApplication.primaryScreen().availableGeometry()
         # 默认窗口别铺满屏幕：1080p 上约 1114×713（约屏幕的 58% × 66%）
         self.resize(min(px(1000), int(available.width() * 0.58)),
@@ -1769,9 +1769,9 @@ def main():
             "这个工具只适用于 Arch 系发行版（CachyOS / Arch / Manjaro / EndeavourOS）。\n"
             "当前 PATH 里没有 pacman。")
         return 3
-    app.setApplicationName("pacman-uninstaller")
-    app.setApplicationDisplayName("Pacman 卸载器")
-    app.setDesktopFileName("pacman-uninstaller")
+    app.setApplicationName("PA-uninstaller")
+    app.setApplicationDisplayName("PA-uninstaller")
+    app.setDesktopFileName("pa-uninstaller")
     app.setWindowIcon(resolve_icon("edit-delete"))
     window = Uninstaller()
     window.show()
