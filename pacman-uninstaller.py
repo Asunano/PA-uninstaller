@@ -107,6 +107,19 @@ SYSTEM_LEFTOVERS = (
 HEADERS = ["包名", "版本", "大小", "安装日期", "类型", "描述"]
 COL_NAME, COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC = range(6)
 
+# UI 缩放：按屏幕可用宽度算一个系数，所有尺寸（行高、字号、控件高度、列宽）统一乘它
+UI_SCALE = 1.0
+
+
+def ui_scale_for_screen(screen=None):
+    screen = screen or QApplication.primaryScreen()
+    width = screen.availableGeometry().width()
+    return max(0.9, min(1.45, width / 1700.0))
+
+
+def px(value):
+    return int(round(value * UI_SCALE))
+
 CACHE_HOME = os.path.join(
     os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "pacman-uninstaller")
 ICON_CACHE_DIR = os.path.join(CACHE_HOME, "icons")
@@ -840,7 +853,7 @@ class CommandDialog(QDialog):
     def __init__(self, cmd, title="正在执行…", parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(880, 460)
+        self.resize(px(880), px(460))
         self.exit_code = None
         self.output = ""
         self.command = cmd
@@ -851,7 +864,7 @@ class CommandDialog(QDialog):
         self.view.setLineWrapMode(QPlainTextEdit.NoWrap)
         font = QFont("monospace")
         font.setStyleHint(QFont.TypeWriter)
-        font.setPointSize(10)
+        font.setPointSizeF(10.0 * UI_SCALE)
         self.view.setFont(font)
         layout.addWidget(self.view, 1)
 
@@ -926,13 +939,13 @@ class PackageFilesDialog(QDialog):
     def __init__(self, name, files, parent=None):
         super().__init__(parent)
         self.setWindowTitle("%s — 包内文件（%d）" % (name, len(files)))
-        self.resize(760, 560)
+        self.resize(px(760), px(560))
         layout = QVBoxLayout(self)
         view = QPlainTextEdit(self)
         view.setReadOnly(True)
         view.setLineWrapMode(QPlainTextEdit.NoWrap)
         font = QFont("monospace")
-        font.setPointSize(9)
+        font.setPointSizeF(9.0 * UI_SCALE)
         view.setFont(font)
         view.setPlainText("\n".join(files))
         layout.addWidget(view, 1)
@@ -949,7 +962,7 @@ class LeftoverDialog(QDialog):
     def __init__(self, leftovers, parent=None):
         super().__init__(parent)
         self.setWindowTitle("残留文件")
-        self.resize(820, 480)
+        self.resize(px(820), px(480))
         self.deleted_any = False
 
         layout = QVBoxLayout(self)
@@ -1070,9 +1083,11 @@ class Uninstaller(QMainWindow):
         super().__init__()
         self.setWindowTitle("Pacman 卸载器")
         self.settings = QSettings("pacman-uninstaller", "ui")
-        screen = QApplication.primaryScreen().availableGeometry()
-        self.resize(min(1180, int(screen.width() * 0.92)), min(790, int(screen.height() * 0.9)))
-        self.setMinimumSize(620, 400)
+        available = QApplication.primaryScreen().availableGeometry()
+        self.resize(min(px(1180), int(available.width() * 0.94)),
+                    min(px(780), int(available.height() * 0.92)))
+        self.setMinimumSize(min(px(620), int(available.width() * 0.8)),
+                            min(px(400), int(available.height() * 0.7)))
         self.packages = {}
         self.desktop_packages = set()
         self._visible_checked = 0
@@ -1086,15 +1101,16 @@ class Uninstaller(QMainWindow):
         central = QWidget(self)
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(px(10), px(10), px(10), px(10))
+        root.setSpacing(px(8))
 
         # ---- 顶部工具条
         bar = QHBoxLayout()
+        bar.setSpacing(px(8))
         self.search = QLineEdit(self)
         self.search.setPlaceholderText("搜索包名或描述，空格分隔多个关键词（Ctrl+F）")
         self.search.setClearButtonEnabled(True)
-        self.search.setMinimumHeight(30)
+        self.search.setFixedHeight(px(32))
         self.search.textChanged.connect(self.apply_filter)
         bar.addWidget(self.search, 1)
 
@@ -1103,10 +1119,14 @@ class Uninstaller(QMainWindow):
         self.mode.setCurrentIndex(MODE_DESKTOP)
         self.mode.setItemData(0, "带 .desktop 且不是只跑在终端里的 GUI 程序；命令行工具请切「全部包」",
                               Qt.ToolTipRole)
+        self.mode.setFixedHeight(px(32))
+        self.mode.setMinimumWidth(px(170))
         self.mode.currentIndexChanged.connect(self.apply_filter)
         bar.addWidget(self.mode)
 
         self.btn_refresh = QPushButton(QIcon.fromTheme("view-refresh"), "刷新", self)
+        self.btn_refresh.setFixedHeight(px(32))
+        self.btn_refresh.setMinimumWidth(px(76))
         self.btn_refresh.clicked.connect(self.reload)
         bar.addWidget(self.btn_refresh)
         root.addLayout(bar)
@@ -1132,34 +1152,35 @@ class Uninstaller(QMainWindow):
         self.table.setSortingEnabled(True)
         self.table.sortByColumn(COL_NAME, Qt.AscendingOrder)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(32)
-        self.table.setIconSize(QSize(24, 24))
-        table_font = self.table.font()
-        table_font.setPointSizeF(10.5)
-        self.table.setFont(table_font)
+        self.table.verticalHeader().setDefaultSectionSize(px(32))
+        self.table.setIconSize(QSize(px(22), px(22)))
         self.table.setShowGrid(False)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.show_context_menu)
         self.table.doubleClicked.connect(self.toggle_index_check)
         self.table.selectionModel().currentChanged.connect(self.show_details)
         header = self.table.horizontalHeader()
-        header.setFixedHeight(34)
+        header.setFixedHeight(px(34))
+        header_font = header.font()
+        header_font.setBold(True)
+        header.setFont(header_font)
         for column in range(5):
             header.setSectionResizeMode(column, QHeaderView.Interactive)
         header.setSectionResizeMode(COL_DESC, QHeaderView.Stretch)
-        self.table.setColumnWidth(COL_NAME, 300)
-        self.table.setColumnWidth(COL_VERSION, 155)
-        self.table.setColumnWidth(COL_SIZE, 108)
-        self.table.setColumnWidth(COL_DATE, 110)
-        self.table.setColumnWidth(COL_KIND, 55)
+        self.table.setColumnWidth(COL_NAME, px(300))
+        self.table.setColumnWidth(COL_VERSION, px(150))
+        self.table.setColumnWidth(COL_SIZE, px(104))
+        self.table.setColumnWidth(COL_DATE, px(108))
+        self.table.setColumnWidth(COL_KIND, px(54))
         splitter.addWidget(self.table)
 
         self.details = QTextBrowser(self)
         self.details.setOpenExternalLinks(True)
         self.details.setMinimumHeight(120)
-        self.details.setStyleSheet("QTextBrowser { padding: 6px 10px; font-size: 10.5pt; }")
+        self.details.setStyleSheet(
+            "QTextBrowser { padding: %dpx %dpx; }" % (px(6), px(10)))
         splitter.addWidget(self.details)
-        splitter.setSizes([470, 210])
+        splitter.setSizes([px(470), px(210)])
 
         # ---- 底部操作区
         options = QHBoxLayout()
@@ -1199,11 +1220,15 @@ class Uninstaller(QMainWindow):
         options.addWidget(self.btn_remove)
         root.addLayout(options)
 
-        for button in (self.btn_refresh, self.btn_check_all, self.btn_clear,
-                       self.btn_orphans, self.btn_remove):
-            button.setMinimumHeight(30)
+        for button in (self.btn_check_all, self.btn_clear, self.btn_orphans, self.btn_remove):
+            button.setFixedHeight(px(32))
+        for box in (self.cb_rs, self.cb_n, self.cb_rc):
+            box.setMinimumHeight(px(26))
+        self.setStyleSheet(
+            "QCheckBox::indicator { width: %dpx; height: %dpx; }" % (px(16), px(16)))
 
         self.status = QLabel("正在读取软件包列表…", self)
+        self.status.setMinimumHeight(px(22))
         root.addWidget(self.status)
 
         QShortcut(QKeySequence("Ctrl+F"), self, self.search.setFocus)
@@ -1439,9 +1464,9 @@ class Uninstaller(QMainWindow):
 
     def apply_responsive(self, width):
         """窄窗口下先隐藏次要列，保证包名/描述不被挤没。"""
-        self.table.setColumnHidden(COL_DATE, width < 1000)
-        self.table.setColumnHidden(COL_KIND, width < 880)
-        self.table.setColumnHidden(COL_VERSION, width < 740)
+        self.table.setColumnHidden(COL_DATE, width < px(1000))
+        self.table.setColumnHidden(COL_KIND, width < px(880))
+        self.table.setColumnHidden(COL_VERSION, width < px(740))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1722,6 +1747,11 @@ def main():
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
+    global UI_SCALE
+    UI_SCALE = ui_scale_for_screen()
+    base_font = app.font()
+    base_font.setPointSizeF(10.0 * UI_SCALE)
+    app.setFont(base_font)
     if not shutil.which("pacman"):
         QMessageBox.critical(
             None, "找不到 pacman",
