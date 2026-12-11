@@ -20,6 +20,7 @@ pa-uninstaller    # 或从菜单搜「PA-uninstaller」
 | 看详情 | 点一行：大小、仓库、安装原因、**依赖它**（红色 = 别的包还用它）、依赖、提供 |
 | 右键菜单 | 卸载 / 强制卸载(-dd) / 打开安装目录 / 查看包内文件 / 复制包名 / 打开 Arch 包页面 / 导出 CSV |
 | `清理孤儿包` | 相当于 `pacman -Qtdq \| xargs pacman -Rns` |
+| `关于` | 版本、Python/Qt 版本、仓库地址；`检查更新` 走 GitHub API 比对最新 release/tag |
 
 底部三个复选框直接对应 pacman 参数：
 

@@ -20,6 +20,8 @@ import csv
 import hashlib
 import html
 import json
+import urllib.error
+import urllib.request
 import os
 import re
 import shlex
@@ -28,6 +30,8 @@ import subprocess
 import sys
 
 from PyQt5.QtCore import (
+    QT_VERSION_STR,
+    PYQT_VERSION_STR,
     QAbstractTableModel,
     QSettings,
     QModelIndex,
@@ -40,7 +44,8 @@ from PyQt5.QtCore import (
     QUrl,
     pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QTextCursor
+from PyQt5.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QIcon,
+                         QKeySequence, QTextCursor)
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -103,6 +108,15 @@ SYSTEM_LEFTOVERS = (
     "/usr/local/lib/{n}",
     "/usr/local/share/{n}",
 )
+
+APP_VERSION = "1.0.0"
+APP_NAME = "PA-uninstaller"
+REPO_OWNER = "Asunano"
+REPO_NAME = "PA-uninstaller"
+REPO_URL = "https://github.com/Asunano/PA-uninstaller"
+RELEASES_URL = REPO_URL + "/releases"
+API_LATEST = "https://api.github.com/repos/Asunano/PA-uninstaller/releases/latest"
+API_TAGS = "https://api.github.com/repos/Asunano/PA-uninstaller/tags"
 
 HEADERS = ["包名", "版本", "大小", "安装日期", "类型", "描述"]
 COL_NAME, COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC = range(6)
@@ -673,6 +687,56 @@ class PackageLoader(QThread):
             self.loaded.emit(None, str(exc))
 
 
+class UpdateChecker(QThread):
+    """查 GitHub 的最新 release / tag，纯标准库，超时 8 秒。"""
+
+    checked = pyqtSignal(object)
+
+    def _fetch(self, url):
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "%s/%s" % (APP_NAME, APP_VERSION),
+            "Accept": "application/vnd.github+json",
+        })
+        with urllib.request.urlopen(request, timeout=8) as response:
+            return json.load(response)
+
+    def run(self):
+        try:
+            try:
+                data = self._fetch(API_LATEST)
+                tag = data.get("tag_name", "")
+                url = data.get("html_url") or RELEASES_URL
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                tags = self._fetch(API_TAGS)
+                if not tags:
+                    self.checked.emit({"error": "仓库里还没有 release 或 tag"})
+                    return
+                tag = tags[0].get("name", "")
+                url = RELEASES_URL
+            self.checked.emit({"tag": tag.lstrip("vV"), "url": url})
+        except Exception as exc:  # noqa: BLE001
+            self.checked.emit({"error": str(exc)})
+
+
+def version_tuple(text):
+    parts = []
+    for chunk in re.split(r"[.\-_+]", text):
+        if chunk.isdigit():
+            parts.append(int(chunk))
+        else:
+            parts.append(chunk)
+    return tuple(parts)
+
+
+def is_newer(candidate, current=APP_VERSION):
+    try:
+        return version_tuple(candidate) > version_tuple(current)
+    except TypeError:
+        return candidate != current
+
+
 class IconWarmup(QThread):
     """后台把 SVG 图标转成 PNG，完成后通知主线程重绘。"""
 
@@ -935,6 +999,108 @@ class CommandDialog(QDialog):
         super().reject()
 
 
+class AboutDialog(QDialog):
+    """关于页：版本、运行环境、检查更新、仓库地址。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("关于 %s" % APP_NAME)
+        self.resize(px(480), px(340))
+        self.release_url = RELEASES_URL
+        self.checker = None
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(px(10))
+
+        header = QHBoxLayout()
+        header.setSpacing(px(12))
+        icon_label = QLabel(self)
+        icon = QApplication.windowIcon()
+        if icon.isNull():
+            icon = resolve_icon("edit-delete")
+        icon_label.setPixmap(icon.pixmap(px(56), px(56)))
+        header.addWidget(icon_label)
+
+        title_box = QVBoxLayout()
+        title_box.setSpacing(px(2))
+        name = QLabel("<b style='font-size:%dpt'>%s</b>"
+                      " <span style='color:#888'>v%s</span>" % (int(13 * UI_SCALE), APP_NAME, APP_VERSION), self)
+        desc = QLabel("图形化卸载已安装的软件包 · 当前后端 pacman", self)
+        desc.setStyleSheet("color: #777;")
+        title_box.addWidget(name)
+        title_box.addWidget(desc)
+        header.addLayout(title_box)
+        header.addStretch(1)
+        layout.addLayout(header)
+
+        info = QLabel(
+            "Python %s　·　Qt %s　·　PyQt %s" % (
+                "%d.%d.%d" % sys.version_info[:3], QT_VERSION_STR, PYQT_VERSION_STR), self)
+        info.setStyleSheet("color: #777;")
+        layout.addWidget(info)
+
+        link = QLabel('<a href="%s">%s</a>' % (REPO_URL, REPO_URL), self)
+        link.setOpenExternalLinks(True)
+        link.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        layout.addWidget(link)
+
+        self.status_label = QLabel("", self)
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+        layout.addStretch(1)
+
+        buttons = QHBoxLayout()
+        self.update_button = QPushButton("检查更新", self)
+        self.update_button.setMinimumHeight(px(30))
+        self.update_button.clicked.connect(self.check_updates)
+        buttons.addWidget(self.update_button)
+
+        self.release_button = QPushButton("下载新版本", self)
+        self.release_button.setMinimumHeight(px(30))
+        self.release_button.setVisible(False)
+        self.release_button.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl(self.release_url)))
+        buttons.addWidget(self.release_button)
+
+        repo_button = QPushButton("打开仓库", self)
+        repo_button.setMinimumHeight(px(30))
+        repo_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(REPO_URL)))
+        buttons.addWidget(repo_button)
+
+        buttons.addStretch(1)
+        close_button = QPushButton("关闭", self)
+        close_button.setMinimumHeight(px(30))
+        close_button.clicked.connect(self.accept)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+
+    def check_updates(self):
+        self.status_label.setText("正在检查更新…")
+        self.update_button.setEnabled(False)
+        self.release_button.setVisible(False)
+        self.checker = UpdateChecker(self)
+        self.checker.checked.connect(self.on_checked)
+        self.checker.start()
+
+    def on_checked(self, result):
+        self.update_button.setEnabled(True)
+        if "error" in result:
+            self.status_label.setText("检查失败：%s" % result["error"])
+            return
+        tag = result.get("tag") or ""
+        self.release_url = result.get("url") or RELEASES_URL
+        if is_newer(tag):
+            self.status_label.setText("发现新版本 v%s（当前 v%s）" % (tag, APP_VERSION))
+            self.release_button.setVisible(True)
+        else:
+            self.status_label.setText("已是最新版本（v%s）" % APP_VERSION)
+
+    def closeEvent(self, event):
+        if self.checker is not None and self.checker.isRunning():
+            self.checker.wait(2000)
+        super().closeEvent(event)
+
+
 class PackageFilesDialog(QDialog):
     def __init__(self, name, files, parent=None):
         super().__init__(parent)
@@ -1128,6 +1294,12 @@ class Uninstaller(QMainWindow):
         self.btn_refresh.setMinimumWidth(px(76))
         self.btn_refresh.clicked.connect(self.reload)
         bar.addWidget(self.btn_refresh)
+
+        self.btn_about = QPushButton(QIcon.fromTheme("help-about"), "关于", self)
+        self.btn_about.setFixedHeight(px(32))
+        self.btn_about.setMinimumWidth(px(76))
+        self.btn_about.clicked.connect(self.show_about)
+        bar.addWidget(self.btn_about)
         root.addLayout(bar)
 
         # ---- 列表 + 详情
@@ -1160,13 +1332,14 @@ class Uninstaller(QMainWindow):
         self.table.selectionModel().currentChanged.connect(self.show_details)
         header = self.table.horizontalHeader()
         header.setFixedHeight(px(34))
+        header.sectionHandleDoubleClicked.connect(self.autofit_column)
         header_font = header.font()
         header_font.setBold(True)
         header.setFont(header_font)
         for column in range(5):
             header.setSectionResizeMode(column, QHeaderView.Interactive)
         header.setSectionResizeMode(COL_DESC, QHeaderView.Stretch)
-        self.table.setColumnWidth(COL_NAME, px(300))
+        self.table.setColumnWidth(COL_NAME, px(220))
         self.table.setColumnWidth(COL_VERSION, px(150))
         self.table.setColumnWidth(COL_SIZE, px(104))
         self.table.setColumnWidth(COL_DATE, px(108))
@@ -1274,6 +1447,7 @@ class Uninstaller(QMainWindow):
         header = self.table.horizontalHeader()
         self.model.sort_rows(header.sortIndicatorSection(), header.sortIndicatorOrder())
         self.apply_filter()
+        self.fit_name_column()
         self.start_icon_warmup()
 
     # ------------------------------------------------------------------ 图标
@@ -1324,9 +1498,14 @@ class Uninstaller(QMainWindow):
 
     def apply_filter(self, *_):
         keywords = self.search.text().lower().split()
-        self.proxy.set_filters(keywords, self.mode.currentIndex())
+        mode = self.mode.currentIndex()
+        self.proxy.set_filters(keywords, mode)
         self.recount_visible_checked()
         self.refresh_status()
+        # 换筛选类别时按新内容贴一次列宽；打字时不跟着抖
+        if mode != getattr(self, "_fitted_mode", None):
+            self._fitted_mode = mode
+            self.fit_name_column()
 
     def recount_visible_checked(self):
         """过滤条件变了才数一次；勾选时靠增量维护，避免每次点击 O(n)。"""
@@ -1435,6 +1614,43 @@ class Uninstaller(QMainWindow):
 
     def show_placeholder(self):
         self.details.setHtml("<div style='color:#888'>点一行查看详情；双击整行勾选。</div>")
+
+    def show_about(self):
+        AboutDialog(self).exec_()
+
+    # ------------------------------------------------------------------ 列宽
+
+    def _column_text(self, pkg, column):
+        return {
+            COL_NAME: pkg["name"], COL_VERSION: pkg["version"], COL_SIZE: pkg["size_text"],
+            COL_DATE: pkg["date_short"], COL_KIND: pkg["kind_text"], COL_DESC: pkg["desc"],
+        }.get(column, "")
+
+    COLUMN_CAPS = {
+        COL_NAME: (120, 360),
+        COL_VERSION: (90, 180),
+        COL_SIZE: (90, 130),
+        COL_DATE: (90, 140),
+        COL_KIND: (50, 90),
+    }
+
+    def autofit_column(self, column):
+        """按当前筛选出来的内容贴合列宽（双击表头分隔线也会调这里）。"""
+        if column == COL_DESC or self.model.rowCount() == 0:
+            return
+        low, high = self.COLUMN_CAPS.get(column, (60, 420))
+        metrics = QFontMetrics(self.table.font())
+        widest = metrics.horizontalAdvance(str(self.model.headerData(column, Qt.Horizontal) or ""))
+        for row in range(self.proxy.rowCount()):
+            pkg = self.model.rows[self.proxy.mapToSource(self.proxy.index(row, COL_NAME)).row()]
+            width = metrics.horizontalAdvance(self._column_text(pkg, column))
+            if width > widest:
+                widest = width
+        extra = self.table.iconSize().width() + px(26) if column == COL_NAME else px(18)
+        self.table.setColumnWidth(column, max(px(low), min(px(high), widest + extra)))
+
+    def fit_name_column(self):
+        self.autofit_column(COL_NAME)
 
     # ------------------------------------------------------------------ 布局
 
