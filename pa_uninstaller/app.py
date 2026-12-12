@@ -1,32 +1,61 @@
-"""程序入口。"""
+"""程序入口：按 `--ui=` 或环境自动选前端（有 Qt 用 Qt，缺 Qt 退 GTK）。
+
+两个前端共用 `backends/` 与 `core/`，只是渲染层不同；`--check` 不需要任何 toolkit。
+"""
 
 import sys
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QApplication, QMessageBox
-
 from .backends import detect_backend
-from .core import metrics
 from .core.format import human_size
-from .core.metrics import ui_scale_for_screen
-from .ui.icons import resolve_icon
-from .ui.main_window import Uninstaller
 
 
-def main():
-    backend = detect_backend()
+def requested_ui(argv):
+    for arg in argv:
+        if arg.startswith("--ui="):
+            return arg.split("=", 1)[1].strip().lower()
+    return None
 
-    if "--check" in sys.argv:
-        if backend is None:
-            print("no supported package manager backend found")
-            return 2
-        payload = backend.fetch()
-        packages = payload.get("packages", [])
-        print("backend=%s packages=%d size=%s icons=%d db=%d"
-              % (backend.id, len(packages),
-                 human_size(sum(pkg.get("size", 0) for pkg in packages)),
-                 len(payload.get("icons", {})), len(packages)))
-        return 0
+
+def has_qt():
+    try:
+        import PyQt5.QtWidgets  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def has_gtk():
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk  # noqa: F401
+    except (ImportError, ValueError):
+        return False
+    return True
+
+
+def choose_ui(argv):
+    """返回 'qt' / 'gtk' / None。显式 --ui= 优先，其次 Qt → GTK。"""
+    wanted = requested_ui(argv)
+    if wanted in ("qt", "gtk"):
+        return wanted
+    if wanted in (None, "", "auto"):
+        if has_qt():
+            return "qt"
+        if has_gtk():
+            return "gtk"
+    return None
+
+
+def _run_qt(backend):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QApplication, QMessageBox
+
+    from .core import metrics
+    from .core.metrics import ui_scale_for_screen
+    from .ui.icons import resolve_icon
+    from .ui.main_window import Uninstaller
 
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
@@ -51,6 +80,35 @@ def main():
     window.show()
     app.aboutToQuit.connect(window.shutdown)
     return app.exec_()
+
+
+def main():
+    argv = sys.argv
+    backend = detect_backend()
+
+    if "--check" in argv:
+        if backend is None:
+            print("no supported package manager backend found")
+            return 2
+        payload = backend.fetch()
+        packages = payload.get("packages", [])
+        print("backend=%s packages=%d size=%s icons=%d db=%d ui=%s"
+              % (backend.id, len(packages),
+                 human_size(sum(pkg.get("size", 0) for pkg in packages)),
+                 len(payload.get("icons", {})), len(packages), choose_ui(argv) or "none"))
+        return 0
+
+    choice = choose_ui(argv)
+    if choice == "gtk":
+        from .ui_gtk.app import run as run_gtk
+
+        return run_gtk(backend)
+    if choice == "qt":
+        return _run_qt(backend)
+
+    print("没有可用的图形界面工具包：需要 PyQt5 或 GTK3（python3-gi / python-gobject）。",
+          file=sys.stderr)
+    return 4
 
 
 if __name__ == "__main__":

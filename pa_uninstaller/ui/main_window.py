@@ -1,5 +1,6 @@
 """主窗口：包列表、详情、右键菜单、卸载流程。"""
 
+import csv
 import html
 import os
 import shlex
@@ -419,9 +420,11 @@ class Uninstaller(QMainWindow):
             "<b style='font-size:14px'>%s</b> <span style='color:#888'>%s</span>"
             % (esc(pkg["name"]), esc(pkg["version"])),
             "<div style='margin:2px 0 6px 0'>%s</div>" % (esc(pkg["desc"]) or "（无描述）"),
-            "<div style='color:#888'>%s · %s · %s · %s</div>"
-            % (esc(pkg["repo"]), human_size(pkg["size"]),
-               "显式安装" if pkg["explicit"] else "作为依赖安装", esc(pkg["install_date"])),
+            "<div style='color:#888'>%s</div>" % esc(" · ".join(
+                value for value in (
+                    pkg["repo"], human_size(pkg["size"]),
+                    "显式安装" if pkg["explicit"] else "作为依赖安装",
+                    pkg["install_date"]) if value)),
             "<div style='margin-top:8px'>依赖它：<span style='color:%s'>%s</span></div>"
             % ("#c0392b" if dependents else "#1a7f37",
                esc(dependents) if dependents else "无（没有其他包依赖它）"),
@@ -651,11 +654,11 @@ class Uninstaller(QMainWindow):
     def selected_options(self):
         return {key for key, box in self.option_boxes.items() if box.isChecked()}
 
-    def confirm(self, names, argv, options, force=False):
+    def confirm(self, names, argv, options, force=False, program=None):
         dependents = {n: self.packages[n]["required_by"] for n in names
                       if n in self.packages and self.packages[n]["required_by"]}
         dangerous = [n for n in names if n in self.backend.core_packages()]
-        program = os.path.basename(self.backend.program or self.backend.id)
+        program = os.path.basename(program or self.backend.program or self.backend.id)
 
         message = QMessageBox(self)
         message.setWindowTitle("确认卸载")
@@ -698,16 +701,19 @@ class Uninstaller(QMainWindow):
         if not names:
             return
         argv = self.backend.force_argv(names)
-        if not self.confirm(names, argv, self.selected_options(), force=True):
+        if not self.confirm(names, argv, self.selected_options(), force=True,
+                            program=self.backend.force_program):
             return
-        self._do_remove(names, argv, self.selected_options(), leftover_scan=True)
+        self._do_remove(names, argv, self.selected_options(), leftover_scan=True,
+                        program=self.backend.force_program)
 
-    def run_root(self, argv, title="正在执行…"):
+    def run_root(self, argv, title="正在执行…", program=None):
         """用当前可用的提权后端跑命令；后端缺失/授权失败时给出终端兜底。
 
         返回 (ok, output)。ok 为 None 表示用户改用了手动方式。
+        program 不传就用后端的默认程序（apt 的强制卸载要换成 dpkg）。
         """
-        target = [self.backend.program] + list(argv)
+        target = [program or self.backend.program] + list(argv)
         command = elevation().command(target)
         if command is None:
             self.manual_fallback(target, "没有可用的提权方式（pkexec / run0 / 免密 sudo）。")
@@ -742,8 +748,8 @@ class Uninstaller(QMainWindow):
         elif terminal_button is not None and clicked is terminal_button:
             open_in_terminal(args)
 
-    def _do_remove(self, names, argv, options, leftover_scan=False):
-        ok, output = self.run_root(argv)
+    def _do_remove(self, names, argv, options, leftover_scan=False, program=None):
+        ok, output = self.run_root(argv, program=program)
         if ok is None:
             self.reload()
             return False

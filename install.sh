@@ -31,9 +31,17 @@ fail() {
     exit 1
 }
 command -v python3 >/dev/null 2>&1 || fail "找不到 python3。"
-python3 -c "import PyQt5.QtWidgets" >/dev/null 2>&1 \
-    || fail "缺少 PyQt5。请先安装：sudo pacman -S python-pyqt5
-（其它发行版同理，包名可能是 python3-pyqt5。）"
+if python3 -c "import PyQt5.QtWidgets" >/dev/null 2>&1; then
+    ui_kind="qt"
+elif python3 -c "import gi; gi.require_version('Gtk','3.0'); from gi.repository import Gtk" >/dev/null 2>&1; then
+    ui_kind="gtk"
+else
+    fail "缺少图形工具包，二者装一个即可：
+  Arch  ：sudo pacman -S python-pyqt5      # Qt5
+          sudo pacman -S python-gobject gtk3   # GTK3
+  Debian：sudo apt install python3-pyqt5   # Qt5
+          sudo apt install python3-gi gir1.2-gtk-3.0   # GTK3"
+fi
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
     fail "没有检测到图形会话（DISPLAY / WAYLAND_DISPLAY 都是空）。
 终端里可以自检：__SRC__ --check"
@@ -61,6 +69,7 @@ echo "运行环境检查："
 command -v rsvg-convert >/dev/null 2>&1 \
     && echo "  rsvg-convert  可（SVG 图标转 PNG）" \
     || echo "  rsvg-convert  缺（会有 inkscape/ImageMagick 或通用图标兜底）"
+echo "  界面           $ui_kind"
 command -v pkexec >/dev/null 2>&1 \
     && echo "  pkexec        可（图形授权）" \
     || echo "  pkexec        缺（会用 run0 / 免密 sudo / 终端兜底）"

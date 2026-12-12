@@ -28,22 +28,22 @@ jobs:
           python -m compileall -q pa_uninstaller tests
           python -m unittest discover -s tests
 
-      - name: Build zipapp
+      - name: Build packages (pyz / Arch / deb / source)
         run: |
-          mkdir -p build
-          cp -r pa_uninstaller build/
-          python -m zipapp build -m "pa_uninstaller.app:main" -o "pa-uninstaller-${GITHUB_REF_NAME}.pyz"
-          chmod +x "pa-uninstaller-${GITHUB_REF_NAME}.pyz"
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools zstd
+          bash packaging/build.sh
 
-      - name: Build source tarball
-        run: |
-          git archive --format=tar.gz --prefix="PA-uninstaller-${GITHUB_REF_NAME}/" \
-            -o "PA-uninstaller-${GITHUB_REF_NAME}.tar.gz" HEAD
+      - name: Verify packages
+        run: bash packaging/verify.sh
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            pa-uninstaller-${{ github.ref_name }}.pyz
-            PA-uninstaller-${{ github.ref_name }}.tar.gz
+            dist/pa-uninstaller-*.pyz
+            dist/pa-uninstaller-*.pkg.tar.zst
+            dist/pa-uninstaller_*_all.deb
+            dist/pa-uninstaller-*.tar.gz
+            dist/SHA256SUMS.txt

@@ -17,9 +17,26 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install PyQt5==5.15.11
+      - name: Install GTK3 (system python)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 xvfb
       - name: Byte-compile
         run: python -m compileall -q pa_uninstaller tests
       - name: Unit tests
         run: python -m unittest discover -s tests -v
-      - name: Import smoke test
+      - name: Import smoke test (Qt frontend)
         run: python -c "import pa_uninstaller.app, pa_uninstaller.ui.main_window, pa_uninstaller.backends.pacman"
+      - name: GTK frontend smoke (system python + Xvfb)
+        run: |
+          xvfb-run -a /usr/bin/python3 -c "
+          import gi; gi.require_version('Gtk', '3.0')
+          from gi.repository import Gtk
+          from pa_uninstaller.ui_gtk import window, dialogs, model, icons
+          Gtk.init([])
+          print('gtk frontend ok')
+          "
+      - name: GTK model unit tests
+        run: xvfb-run -a /usr/bin/python3 -m unittest tests.test_ui_gtk_model
+      - name: Packaging dry run
+        run: bash packaging/build.sh && bash packaging/verify.sh

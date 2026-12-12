@@ -1,9 +1,12 @@
 """对话框：执行输出、关于、包内文件、残留清理。"""
 
+import os
+import shlex
+import shutil
 import sys
 
 from PyQt5.QtCore import PYQT_VERSION_STR, QT_VERSION_STR, QProcess, Qt, QUrl
-from PyQt5.QtGui import QDesktopServices, QFont, QTextCursor
+from PyQt5.QtGui import QColor, QDesktopServices, QFont, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
     QDialog,

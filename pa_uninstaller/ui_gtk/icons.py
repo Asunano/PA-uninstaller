@@ -1,0 +1,179 @@
+"""图标解析（GTK 版）：IconTheme → PNG → SVG（必要时光栅化）→ 包内自带索引 → 通用图标。
+
+与 Qt 版 `ui/icons.py` 的解析顺序一致，区别只是返回 GdkPixbuf 而不是 QIcon。
+"""
+
+import hashlib
+import os
+import shutil
+import subprocess
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GdkPixbuf, Gtk  # noqa: E402
+
+from ..core.paths import ICON_CACHE_DIR
+
+ICON_CATEGORIES = ("apps", "actions", "categories", "devices", "places", "status",
+                   "mimetypes", "emblems", "animations")
+
+PNG_SIZE_DIRS = ("64x64", "48x48", "32x32", "256x256", "128x128", "96x96",
+                 "24x24", "22x22", "16x16")
+
+SVG_SIZE_DIRS = ("22", "24", "32", "48", "64", "128", "256", "scalable")
+
+
+def icon_roots():
+    bases = [os.path.expanduser("~/.local/share"), "/usr/local/share", "/usr/share"]
+    for extra in os.environ.get("XDG_DATA_DIRS", "").split(":"):
+        if extra:
+            bases.append(extra)
+    themes = ("hicolor", "Adwaita", "breeze", "breeze-dark", "Papirus", "Papirus-Dark")
+    roots = []
+    for base in bases:
+        for theme in themes:
+            path = os.path.join(base, "icons", theme)
+            if os.path.isdir(path) and path not in roots:
+                roots.append(path)
+    return tuple(roots)
+
+
+def _svg_supported():
+    try:
+        return "svg" in [fmt.get_name() for fmt in GdkPixbuf.Pixbuf.get_formats()]
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _rasterize(svg_path, size=32):
+    """SVG -> 缓存的 PNG。优先 rsvg-convert，退化到 inkscape / ImageMagick（同 Qt 版）。"""
+    if not svg_path:
+        return None
+    try:
+        os.makedirs(ICON_CACHE_DIR, exist_ok=True)
+        digest = hashlib.md5(svg_path.encode("utf-8")).hexdigest()[:10]
+        out = os.path.join(ICON_CACHE_DIR, "%s-%s.png" % (digest, os.path.basename(svg_path)[:-4]))
+        if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(svg_path):
+            return out
+        commands = (
+            ("rsvg-convert", ["-w", str(size), "-h", str(size), "-o", out, svg_path]),
+            ("inkscape", ["--export-type=png", "--export-filename", out,
+                          "-w", str(size), "-h", str(size), svg_path]),
+            ("convert", ["-background", "none", "-resize", "%dx%d" % (size, size), svg_path, out]),
+        )
+        for name, args in commands:
+            tool = shutil.which(name)
+            if not tool:
+                continue
+            try:
+                result = subprocess.run([tool] + args, capture_output=True, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if result.returncode == 0 and os.path.exists(out):
+                return out
+    except OSError:
+        return None
+    return None
+
+
+class IconResolver:
+    """包名 -> GdkPixbuf，带缓存；SVG 缺加载器时调外部工具光栅化。"""
+
+    def __init__(self, size=22):
+        self.size = size
+        self.roots = icon_roots()
+        self.svg = _svg_supported()
+        self.theme = Gtk.IconTheme.get_default()
+        self.index = {}
+        self._cache = {}
+        self.generic = self._load_named("package-x-generic") or self._blank()
+
+    def _blank(self):
+        for fmt in GdkPixbuf.Pixbuf.get_formats():
+            if fmt.get_name() == "png":
+                return GdkPixbuf.Pixbuf.new(fmt, True, 8, self.size, self.size)
+        return GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 1, 1)
+
+    def _load(self, path):
+        if not path or not os.path.exists(path):
+            return None
+        if path.endswith(".svg") and not self.svg:
+            path = _rasterize(path, max(32, self.size))
+        try:
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, self.size, self.size, True)
+        except Exception:  # noqa: BLE001 - 坏图标不该让列表崩
+            return None
+
+    def _load_named(self, name):
+        if not name:
+            return None
+        try:
+            return self.theme.load_icon(name, self.size, Gtk.IconLookupFlags.FORCE_SIZE)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _search(self, name, ext, size_dirs):
+        pixmap = os.path.join("/usr/share/pixmaps", name + ext)
+        if os.path.exists(pixmap):
+            return pixmap
+        for root in self.roots:
+            for category in ICON_CATEGORIES:
+                for size in size_dirs:
+                    for path in (os.path.join(root, size, category, name + ext),
+                                 os.path.join(root, category, size, name + ext)):
+                        if os.path.exists(path):
+                            return path
+        return None
+
+    def path_for(self, spec):
+        """只做文件系统查找（不碰 GTK），给后台线程/预热用。"""
+        if not spec:
+            return None
+        if os.path.isabs(spec):
+            return spec if os.path.exists(spec) else None
+        path = self._search(spec, ".png", PNG_SIZE_DIRS)
+        if path:
+            return path
+        path = self._search(spec, ".svg", SVG_SIZE_DIRS)
+        if path:
+            return path
+        return self.index.get(spec)
+
+    def set_index(self, index):
+        """后端扫描出的「图标名 -> 文件路径」索引。"""
+        self.index = index or {}
+        self._cache.clear()
+
+    def resolve(self, spec, fallback="package-x-generic"):
+        if spec:
+            if os.path.isabs(spec):
+                pixbuf = self._load(spec)
+                if pixbuf is not None:
+                    return pixbuf
+            else:
+                pixbuf = self._load_named(spec)
+                if pixbuf is not None:
+                    return pixbuf
+                pixbuf = self._load(self.path_for(spec))
+                if pixbuf is not None:
+                    return pixbuf
+        if fallback and fallback != spec:
+            return self.resolve(fallback, fallback)
+        return self.generic
+
+    def for_package(self, name, spec):
+        key = (name, spec)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        pixbuf = self.resolve(spec) if spec else self.generic
+        self._cache[key] = pixbuf
+        return pixbuf
+
+    def clear(self):
+        self._cache.clear()
+
+    def named(self, name):
+        """工具栏/对话框用的主题图标，取不到就返回 None。"""
+        return self._load_named(name)

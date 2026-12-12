@@ -5,8 +5,6 @@ import shlex
 import shutil
 import subprocess
 
-from PyQt5.QtCore import QProcess
-
 from .tools import PKEXEC, RUN0, SUDO
 
 def sudo_passwordless():
@@ -87,5 +85,17 @@ def open_in_terminal(args):
     leader = terminal_privilege_prefix()
     command = (leader + " " if leader else "") + " ".join(shlex.quote(arg) for arg in args)
     script = command + "; status=$?; printf '\\n[退出码 %s] 按回车关闭…' \"$status\"; read -r _"
-    QProcess.startDetached(path, list(prefix) + ["bash", "-lc", script])
+    argv = list(prefix) + ["bash", "-lc", script]
+    try:
+        from PyQt5.QtCore import QProcess      # 有 Qt 时用 QProcess 脱离父进程
+    except ImportError:
+        try:
+            subprocess.Popen(argv, start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        except OSError:
+            return False
+        return True
+    QProcess.startDetached(path, argv)
     return True
+
