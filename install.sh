@@ -61,6 +61,14 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 fi
 
+if python3 -c "import PyQt5.QtWidgets" >/dev/null 2>&1; then
+    ui_kind="qt"
+elif python3 -c "import gi; gi.require_version('Gtk','3.0'); from gi.repository import Gtk" >/dev/null 2>&1; then
+    ui_kind="gtk"
+else
+    ui_kind="缺失"
+fi
+
 echo "已安装："
 echo "  命令    : $bin_dir/pa-uninstaller"
 echo "  菜单项  : $app_dir/pa-uninstaller.desktop"
