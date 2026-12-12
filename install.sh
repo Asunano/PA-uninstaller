@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 # 把卸载器装到用户目录（不需要 root）：
-#   ~/.local/bin/pa-uninstaller            启动器（先检查 python-pyqt5 / 图形会话）
+#   ~/.local/bin/pa-uninstaller            启动器（先检查图形工具包 / 图形会话）
 #   ~/.local/share/applications/*.desktop      KDE / GNOME 应用菜单入口
+#
+# 可选：./install.sh --ui=gtk 或 --ui=qt，把前端选择固化进启动器（默认自动选择）
 set -euo pipefail
 
 src_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bin_dir="$HOME/.local/bin"
 app_dir="$HOME/.local/share/applications"
+
+ui_arg=""
+for arg in "$@"; do
+    case "$arg" in
+        --ui=qt|--ui=gtk) ui_arg="$arg" ;;
+        "") ;;
+        *) echo "未知参数：$arg（可用：--ui=qt / --ui=gtk）" >&2; exit 2 ;;
+    esac
+done
 
 mkdir -p "$bin_dir" "$app_dir"
 chmod +x "$src_dir/pa-uninstaller"
@@ -46,10 +57,11 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
     fail "没有检测到图形会话（DISPLAY / WAYLAND_DISPLAY 都是空）。
 终端里可以自检：__SRC__ --check"
 fi
-exec python3 "$src" "$@"
+exec python3 "$src" __UI_ARG__ "$@"
 LAUNCHER
 
 sed -i "s|__SRC__|$src_dir/pa-uninstaller|g" "$bin_dir/pa-uninstaller"
+sed -i "s|__UI_ARG__|$ui_arg|g" "$bin_dir/pa-uninstaller"
 chmod 755 "$bin_dir/pa-uninstaller"
 
 # 应用菜单入口（Exec 指向启动器）
@@ -77,7 +89,11 @@ echo "运行环境检查："
 command -v rsvg-convert >/dev/null 2>&1 \
     && echo "  rsvg-convert  可（SVG 图标转 PNG）" \
     || echo "  rsvg-convert  缺（会有 inkscape/ImageMagick 或通用图标兜底）"
-echo "  界面           $ui_kind"
+if [ -n "$ui_arg" ]; then
+    echo "  界面           $ui_arg（已固化到启动器）"
+else
+    echo "  界面           $ui_kind（自动选择：有 Qt 用 Qt，否则 GTK）"
+fi
 command -v pkexec >/dev/null 2>&1 \
     && echo "  pkexec        可（图形授权）" \
     || echo "  pkexec        缺（会用 run0 / 免密 sudo / 终端兜底）"

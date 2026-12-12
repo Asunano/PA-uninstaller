@@ -10,10 +10,12 @@ from .core.format import human_size
 
 
 def requested_ui(argv):
+    """取最后一个 --ui=；这样启动器固化 gtk 后，命令行里的 --ui=qt 仍可覆盖。"""
+    chosen = None
     for arg in argv:
         if arg.startswith("--ui="):
-            return arg.split("=", 1)[1].strip().lower()
-    return None
+            chosen = arg.split("=", 1)[1].strip().lower()
+    return chosen
 
 
 def has_qt():
