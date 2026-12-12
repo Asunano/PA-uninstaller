@@ -173,7 +173,7 @@ class Uninstaller(QMainWindow):
         splitter.addWidget(self.table)
 
         self.details_panel = QWidget(self)
-        self.details_panel.setMinimumHeight(px(160))
+        self.details_panel.setMinimumHeight(px(96))
         panel_layout = QVBoxLayout(self.details_panel)
         panel_layout.setContentsMargins(px(6), px(6), px(6), px(6))
         panel_layout.setSpacing(px(4))
@@ -197,16 +197,16 @@ class Uninstaller(QMainWindow):
         self.details = QTextBrowser(self)
         self.details.setOpenExternalLinks(True)
         self.details.setStyleSheet(
-            "QTextBrowser { padding: %dpx %dpx; }" % (px(6), px(10)))
+            "QTextBrowser { padding: %dpx %dpx; }" % (px(4), px(8)))
         details_columns.addWidget(self.details, 3)
         self.details_deps = QTextBrowser(self)
         self.details_deps.setOpenExternalLinks(True)
         self.details_deps.setStyleSheet(
-            "QTextBrowser { padding: %dpx %dpx; }" % (px(6), px(10)))
+            "QTextBrowser { padding: %dpx %dpx; }" % (px(4), px(8)))
         details_columns.addWidget(self.details_deps, 2)
         panel_layout.addLayout(details_columns, 1)
 
-        self._details_height = px(220)
+        self._details_height = px(150)
         self.details_panel.setVisible(False)
         splitter.addWidget(self.details_panel)
 
@@ -445,7 +445,7 @@ class Uninstaller(QMainWindow):
             return
         self.details_panel.setVisible(True)
         total = max(self.splitter.height(), px(500))
-        height = max(px(160), min(self._details_height, total - px(200)))
+        height = max(px(96), min(self._details_height, total - px(260)))
         self.splitter.setSizes([total - height, height])
         self.apply_responsive()
 
@@ -469,15 +469,15 @@ class Uninstaller(QMainWindow):
 
         esc = html.escape
         dependents = ", ".join(pkg["required_by"])
+        meta = " · ".join(value for value in (
+            esc(pkg["repo"]) or "—", human_size(pkg["size"]),
+            "显式安装" if pkg["explicit"] else "作为依赖安装",
+            esc(pkg["install_date"]) or "—") if value)
         basic = [
             "<b style='font-size:14px'>%s</b> <span style='color:#888'>%s</span>"
             % (esc(pkg["name"]), esc(pkg["version"])),
-            "<div style='margin:2px 0 6px 0'>%s</div>" % (esc(pkg["desc"]) or "（无描述）"),
-            "<div style='color:#888'>仓库：%s</div>" % (esc(pkg["repo"]) or "—"),
-            "<div style='color:#888'>大小：%s</div>" % human_size(pkg["size"]),
-            "<div style='color:#888'>安装：%s · %s</div>"
-            % ("显式安装" if pkg["explicit"] else "作为依赖安装",
-               esc(pkg["install_date"]) or "—"),
+            "<div style='margin:2px 0 4px 0'>%s</div>" % (esc(pkg["desc"]) or "（无描述）"),
+            "<div style='color:#888'>%s</div>" % meta,
         ]
         page_url = self.backend.package_page(pkg["name"])
         if page_url:
@@ -576,7 +576,7 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 布局
 
-    LAYOUT_VERSION = 4
+    LAYOUT_VERSION = 5
 
     def restore_layout(self):
         try:
@@ -594,7 +594,7 @@ class Uninstaller(QMainWindow):
         details_height = self.settings.value("details_height")
         if details_height is not None:
             try:
-                self._details_height = max(px(120), min(int(details_height), px(520)))
+                self._details_height = max(px(96), min(int(details_height), px(360)))
             except (TypeError, ValueError):
                 pass
         widths = self.settings.value("columns")

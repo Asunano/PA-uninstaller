@@ -34,7 +34,7 @@ CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME",
                                          os.path.expanduser("~/.config")), "pa-uninstaller")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "ui-gtk.json")
 
-LAYOUT_VERSION = 4
+LAYOUT_VERSION = 5
 
 COLUMN_CAPS = {
     COL_NAME: (120, 360),
@@ -148,7 +148,7 @@ class Window(Gtk.ApplicationWindow):
         self.paned.pack1(scroller, True, False)
 
         self.details_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
-        self.details_box.set_border_width(px(6))
+        self.details_box.set_border_width(px(4))
         details_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
         details_title = Gtk.Label(label="详情")
         details_title.get_style_context().add_class("dim-label")
@@ -264,15 +264,15 @@ class Window(Gtk.ApplicationWindow):
         view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         view.set_left_margin(px(8))
         view.set_right_margin(px(8))
-        view.set_top_margin(px(6))
-        view.set_bottom_margin(px(6))
+        view.set_top_margin(px(4))
+        view.set_bottom_margin(px(4))
         view.connect("button-press-event", self.on_details_click)
         return view
 
     def _details_scroller(self, view):
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_min_content_height(px(120))
+        scroller.set_min_content_height(px(72))
         scroller.set_propagate_natural_height(False)
         scroller.add(view)
         return scroller
@@ -298,9 +298,9 @@ class Window(Gtk.ApplicationWindow):
         """详情在底部，高度约 px(220)；列表至少保留 px(160)。"""
         if allocation.height <= 0 or not self.details_box.get_visible():
             return
-        desired = getattr(self, "_details_height", px(220))
+        desired = getattr(self, "_details_height", px(150))
         position = allocation.height - desired
-        self.paned.set_position(max(px(160), min(position, allocation.height - px(120))))
+        self.paned.set_position(max(px(100), min(position, allocation.height - px(120))))
 
     def _show_details_panel(self):
         if self.details_box.get_visible():
@@ -309,15 +309,15 @@ class Window(Gtk.ApplicationWindow):
         self.details_box.show_all()
         height = self.paned.get_allocated_height()
         if height > 0:
-            desired = getattr(self, "_details_height", px(220))
-            self.paned.set_position(max(px(160), height - desired))
+            desired = getattr(self, "_details_height", px(150))
+            self.paned.set_position(max(px(100), height - desired))
         self.apply_responsive()
 
     def hide_details(self, clear=True):
         """关闭底部详情；默认同时取消选中，避免点同一行时又被弹出来。"""
         height = self.paned.get_allocated_height()
         if self.details_box.get_visible() and height > 0:
-            self._details_height = max(px(120), height - self.paned.get_position())
+            self._details_height = max(px(96), height - self.paned.get_position())
         self.details_box.hide()
         self.details_box.set_no_show_all(True)
         self.apply_responsive()
@@ -544,16 +544,15 @@ class Window(Gtk.ApplicationWindow):
         dependents = ", ".join(pkg["required_by"])
         url = self.backend.package_page(pkg["name"])
 
+        meta = " · ".join(value for value in (
+            esc(pkg["repo"]) or "—", human_size(pkg["size"]),
+            "显式安装" if pkg["explicit"] else "作为依赖安装",
+            esc(pkg["install_date"]) or "—") if value)
         basic = [
             "<b><big>%s</big></b> <span foreground='#888888'>%s</span>"
             % (esc(pkg["name"]), esc(pkg["version"])),
-            "%s" % (esc(pkg["desc"]) or "（无描述）"),
-            "",
-            "<span foreground='#888888'>仓库：%s</span>" % (esc(pkg["repo"]) or "—"),
-            "<span foreground='#888888'>大小：%s</span>" % human_size(pkg["size"]),
-            "<span foreground='#888888'>安装：%s · %s</span>"
-            % ("显式安装" if pkg["explicit"] else "作为依赖安装",
-               esc(pkg["install_date"]) or "—"),
+            esc(pkg["desc"]) or "（无描述）",
+            "<span foreground='#888888'>%s</span>" % meta,
         ]
         self._set_details("\n".join(basic))
 
@@ -678,7 +677,7 @@ class Window(Gtk.ApplicationWindow):
                 pass
         height = self.settings.get("details_height")
         if isinstance(height, int):
-            self._details_height = max(px(120), min(px(520), height))
+            self._details_height = max(px(96), min(px(360), height))
         widths = self.settings.get("columns")
         if isinstance(widths, list) and len(widths) == 5:
             for column_id, width in zip((COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC),
@@ -695,7 +694,7 @@ class Window(Gtk.ApplicationWindow):
         save_settings({
             "version": LAYOUT_VERSION,
             "size": [width, height],
-            "details_height": getattr(self, "_details_height", px(220)),
+            "details_height": getattr(self, "_details_height", px(150)),
             "name_width": self.col_name.get_width(),
             "columns": [self.columns[column_id].get_width()
                         for column_id in (COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC)],
