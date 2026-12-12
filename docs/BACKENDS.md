@@ -1,9 +1,9 @@
 # 后端接口与扩展性
 
-> 现状（v1.1.0）：后端接口**已实现**。抽象在 `pa_uninstaller/backends/base.py`，
-> pacman 实现在 `pa_uninstaller/backends/pacman.py`；UI 不再直接引用任何 pacman 符号，
-> 卸载参数、孤儿包、核心包、残留解析全部由后端提供。加 apt 只需要新增一个文件 + 在
-> `backends/__init__.py` 登记。
+> 现状（v1.3.0）：后端接口**已实现**，pacman 与 apt/dpkg 两个后端都已落地。
+> 抽象在 `pa_uninstaller/backends/base.py`；实现见 `backends/pacman.py`、
+> `backends/apt.py`；UI 不直接引用任何包管理器符号，卸载参数、孤儿包、核心包、
+> 残留解析全部由后端提供。`BACKENDS` 元组的顺序即探测优先级（pacman 先，apt 后）。
 
 ## 1. 接口
 
@@ -82,11 +82,25 @@ UI、模型、图标、缓存、线程、提权、残留对话框都不需要改
 - **zypper**：`zypper --xmlout se -i`；卸载 `zypper rm -y`。
 - **flatpak / snap**：用户级安装、沙箱路径、无 `-Rs`，建议单独后端。
 
-## 5. 接 apt 的工作量
+## 5. apt 后端（v1.3.0 已实现）
 
-接口已就绪，剩下纯粹是数据适配：
+实现文件 `backends/apt.py`，约 400 行；全部数据来自 dpkg 本地数据库，**不调用 `apt list --installed`**。
 
-1. `backends/apt.py` 约 250–350 行（含 `autoremove` 二次调用、`apt-mark`、`dpkg -S/-L`）；
-2. 测试补 30–50 行（argv 组合、状态过滤、残留解析）；
-3. 主要风险在数据而非架构：**安装日期缺失**、`required_by` 要么慢要么不精确。
-   如果接受这两列显示 “—”，可以直接上；要和 pacman 版体验一致就要为 apt 做反向依赖索引缓存。
+| 数据 | 实现 |
+|---|---|
+| 包列表 / 大小 / 依赖 / 提供 | 一次 `dpkg-query -W -f` 调用，字段用 `\x1f`、记录用 `\x1e` 分隔（`${Description}` 里有换行，不能用行分隔） |
+| 只保留已安装 | `db:Status-Abbrev` 以 `ii` 开头（`rc` 是卸载后残留配置，`un` 是未安装） |
+| 显式 / 自动 | 读 `/var/lib/apt/extended_states` 的 `Auto-Installed: 1`，缺失时退回 `apt-mark showauto` |
+| `required_by` / `optional_for` | 遍历全量 `Depends` / `Recommends` 建反向索引（一次 O(n)，比每包 `apt-cache rdepends` 快两个数量级） |
+| 安装日期 | dpkg 不记录：用 `/var/lib/dpkg/info/<pkg>.list` 的 mtime；**mtime < 2000-01-01 视为不可信，留空**（镜像层里常是 1970） |
+| 仓库 | 留空，不查 `apt-cache policy` |
+| 桌面应用 / 图标 | 扫 `/var/lib/dpkg/info/*.list`，解析 `usr/share/applications/*.desktop`（与 pacman 扫本地库同构） |
+| 文件列表 | 直读 `<pkg>.list`（比 `dpkg -L` 快，无子进程），失败再退回 `dpkg -L` |
+| 归属校验 | `dpkg -S` |
+| 核心包 | 固定集合 + `Essential: yes`（`dpkg-query` 查） |
+| 卸载 | `apt-get remove -y [--autoremove]` / `purge -y`（**注意**：`--autoremove` 作用域是全系统的自动包，比 pacman `-Rs` 宽），附 `-o Dpkg::Options::=--force-confdef/--force-confold`（pkexec 下没有 TTY，防 debconf 卡住） |
+| 强制卸载 | `force_program = dpkg` + `--remove --force-depends`（界面已支持 `force_program`，确认框显示的程序名也会跟着变） |
+| 孤儿包 | 自算：自动安装且 `required_by` / `optional_for` 都为空（不跑 `apt-get --dry-run`） |
+| 残留 | 解析 dpkg 的 `directory '...' not empty so not removed` 与 `cannot remove '...'` |
+
+测试：`tests/test_apt.py`，23 个用例（解析函数单测 + 真实 dpkg 环境的集成自检，无 dpkg 时自动跳过）。

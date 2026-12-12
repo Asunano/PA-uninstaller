@@ -4,12 +4,13 @@
 
 **面向 Arch 系的图形化软件卸载器**
 
-查清楚装了哪些包、多大、被谁依赖，再让 `pacman` 干净地删掉。
+查清楚装了哪些包、多大、被谁依赖，再让 `pacman` / `apt` 干净地删掉。
 
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyQt5](https://img.shields.io/badge/UI-PyQt5-41CD52?logo=qt&logoColor=white)](https://pypi.org/project/PyQt5/)
 [![Arch Linux](https://img.shields.io/badge/OS-Arch%20%2F%20CachyOS%20%2F%20Manjaro-1793D1?logo=archlinux&logoColor=white)](https://archlinux.org/)
 [![pacman](https://img.shields.io/badge/backend-pacman-1793D1)](https://wiki.archlinux.org/title/pacman)
+[![apt](https://img.shields.io/badge/backend-apt-E95420)](https://wiki.debian.org/Apt)
 [![Release](https://img.shields.io/github/v/release/Asunano/PA-uninstaller?color=blue)](https://github.com/Asunano/PA-uninstaller/releases)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -29,7 +30,7 @@ Arch 系卸载软件包的标准做法是 `pacman -Rns <包名>`。命令本身�
 
 现成的图形前端（Octopi、pamac）确实存在，但它们都是“全功能包管理器”：需要拉 `qtermwidget`、`qt-sudo`、`libpamac-full`、`vala`、`cmake` 之类一长串依赖，为了卸载而安装它们并不划算。
 
-PA-uninstaller 只做一件事：**把卸载前需要判断的信息和卸载后的收尾放到一个窗口里**。它不实现自己的删除逻辑，最终执行的仍然是 `pacman`：
+PA-uninstaller 只做一件事：**把卸载前需要判断的信息和卸载后的收尾放到一个窗口里**。它不实现自己的删除逻辑，最终执行的仍然是 `pacman`（Debian 系上是 `apt`/`dpkg`）：
 
 - 依赖检查、事务冲突、`.pacsave` 备份策略全部沿用 pacman 的语义；
 - 提示和错误来自 pacman 原文，不是二次翻译；
@@ -140,8 +141,8 @@ PA-uninstaller 只做一件事：**把卸载前需要判断的信息和卸载后
 
 | 项 | 要求 |
 |---|---|
-| 系统 | Arch Linux / CachyOS / Manjaro / EndeavourOS |
-| 运行时 | `python`（3.9+）、`python-pyqt5` |
+| 系统 | Arch 系（pacman）：Arch / CachyOS / Manjaro / EndeavourOS<br>Debian 系（apt + dpkg）：Debian / Ubuntu / Mint / Kali / deepin |
+| 运行时 | `python`（3.9+），以及下列**任一个**界面工具包：<br>`python-pyqt5`（Qt5，观感更好）<br>`python-gobject` + `gtk3`（GTK3 兜底） |
 | 授权 | `polkit` + 桌面认证代理（KDE/GNOME 自带） |
 | 可选 | `librsvg`（SVG 图标转换）、`inkscape` 或 ImageMagick（备用光栅化） |
 
@@ -157,14 +158,29 @@ cd PA-uninstaller
 
 ### 方式二：发布包
 
-在 [Releases](https://github.com/Asunano/PA-uninstaller/releases) 下载 `pa-uninstaller-vX.Y.Z.pyz`：
+在 [Releases](https://github.com/Asunano/PA-uninstaller/releases) 下载对应产物：
+
+| 产物 | 装法 | 适用 |
+|---|---|---|
+| `pa-uninstaller-X.Y.Z-1-any.pkg.tar.zst` | `sudo pacman -U pa-uninstaller-X.Y.Z-1-any.pkg.tar.zst` | Arch 系，系统级安装 |
+| `pa-uninstaller_X.Y.Z_all.deb` | `sudo apt install ./pa-uninstaller_X.Y.Z_all.deb` | Debian / Ubuntu（pacman 后端在那边只会提示"没有受支持的后端"） |
+| `pa-uninstaller-X.Y.Z.pyz` | `chmod +x` 后直接运行 | 免安装，需要 python3 + 任一界面工具包 |
+| `pa-uninstaller-X.Y.Z.tar.gz` | 解压后 `./install.sh` | 用户级安装（不碰系统目录） |
+
+包只写 `/usr/bin/pa-uninstaller`、`/usr/lib/pa-uninstaller/`、一个 `.desktop` 与文档；`pacman -R pa-uninstaller` 即可干净移除。
+
+### 界面：Qt5 与 GTK3 双前端
+
+两个前端共用同一套后端与核心逻辑，界面代码互不引用：
 
 ```bash
-chmod +x pa-uninstaller-vX.Y.Z.pyz
-./pa-uninstaller-vX.Y.Z.pyz
+pa-uninstaller                 # 自动：有 PyQt5 用 Qt5，否则用 GTK3
+pa-uninstaller --ui=qt         # 强制 Qt5
+pa-uninstaller --ui=gtk        # 强制 GTK3
+pa-uninstaller --check         # 不开界面，只自检后端（会打印选中的前端）
 ```
 
-zipapp 需要系统已安装 `python-pyqt5`；也可以解压源码包后执行 `./install.sh`。
+Qt5 与 GTK3 都缺失时启动器会明确提示该装哪个包，而不是崩在 traceback 里。
 
 ### 安装脚本不会做的事
 
@@ -194,7 +210,7 @@ zipapp 需要系统已安装 `python-pyqt5`；也可以解压源码包后执行 
 
 ## 后端
 
-当前仅实现 pacman。接口定义在 `pa_uninstaller/backends/base.py`：
+已实现 **pacman** 与 **apt/dpkg** 两个后端，界面与逻辑完全一致；接口定义在 `pa_uninstaller/backends/base.py`：
 
 ```python
 class PackageBackend(abc.ABC):
@@ -218,7 +234,19 @@ class PackageBackend(abc.ABC):
     def leftover_extra(self, output) -> list[tuple[str, str]]: ...  # 可选
 ```
 
-接入新后端的步骤、包字段约定，以及 pacman → apt 的逐项映射（含 apt 没有安装日期、`required_by` 需要自建索引两个已知限制）见 [`docs/BACKENDS.md`](docs/BACKENDS.md)。
+| | pacman | apt / dpkg |
+|---|---|---|
+| 包列表 / 大小 | `pacman -Qi` | `dpkg-query -W`（一次调用，`\x1e` 分记录） |
+| 显式 / 依赖 | `Install Reason` | `/var/lib/apt/extended_states`（`Auto-Installed: 1`） |
+| 反向依赖 | 自带 | 由全量 `Depends` / `Recommends` 一次建索引 |
+| 安装日期 | 有 | **无**：用 `<pkg>.list` 的 mtime 近似，时间戳不可信时显示「—」 |
+| 仓库 | `Installed From` | 留空（`apt-cache policy` 每包一次，不值得） |
+| 卸载 | `-R` / `-Rs` / `-n` / `-Rc` | `apt-get remove` / `purge` / `--autoremove` |
+| 强制卸载 | `pacman -Rdd` | `dpkg --remove --force-depends`（apt 不允许破坏依赖） |
+| 孤儿包 | `pacman -Qtdq` | 自算：自动安装且无人依赖 |
+| 文件列表 / 归属 | 本地库 `files` / `-Qo` | 直读 `<pkg>.list` / `dpkg -S` |
+
+接入新后端的步骤、包字段约定与逐项映射见 [`docs/BACKENDS.md`](docs/BACKENDS.md)。
 
 ## 从源码运行
 
@@ -236,11 +264,14 @@ pa-uninstaller                  源码入口
 pa_uninstaller/
 ├── app.py                      QApplication、缩放、启动
 ├── updates.py                  GitHub 更新检查
-├── core/                       格式化、缩放、提权、路径、线程
+├── core/                       格式化、缩放、提权、路径、线程（与 toolkit 无关）
 ├── backends/                   base.py 接口 + pacman.py 实现
-└── ui/                         模型、图标、对话框、主窗口
+├── ui/                         Qt5 前端：模型、图标、对话框、主窗口
+└── ui_gtk/                     GTK3 前端：同等功能的 PyGObject 实现
 pa-uninstaller.desktop          菜单项模板
 install.sh                      用户级安装脚本
+packaging/build.sh              生成 pyz / Arch 包 / deb / 源码包
+packaging/verify.sh             产物结构与安装自检
 docs/BACKENDS.md                后端接口与 apt 映射
 .github/workflows/              CI 与 tag 触发的 Release
 LICENSE                         MIT
@@ -254,8 +285,11 @@ LICENSE                         MIT
 
 ## 已知限制
 
-- 仅支持 pacman 后端，暂未实现 apt / dnf；
-- 需要系统 PyQt5，未打包为独立二进制；
+- 后端只有 pacman 与 apt；dnf/zypper 未实现；
+- apt 后端没有「安装日期」与「仓库」的可靠来源：日期是 `.list` 文件 mtime 的近似值，仓库列留空；
+- 两个前端都要求系统里有 Python 与对应工具包（Qt5 或 GTK3），不做自包含打包——Qt5 自包含约 30 MB，GTK3 更依赖系统库；
+- GTK3 的表头没有「双击分隔线自适应列宽」信号，自动列宽改为：筛选/模式变化时贴合包名列，另在右键菜单提供「自适应列宽」；
+- GTK3 前端的详情区链接需点击文字本身，Qt5 版为富文本浏览器，交互略有差异；
 - 「桌面应用」判定依赖包内 `.desktop`，个别发行版打包方式不同可能漏判；
 - `-Rc` 级联删除会连带删除依赖这些包的其他软件，仅建议在理解后果时使用。
 

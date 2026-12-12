@@ -1,13 +1,14 @@
-"""PA-uninstaller — 图形化卸载已安装的软件包（当前后端：pacman）。
+"""PA-uninstaller — 图形化卸载已安装的软件包（后端：pacman / apt）。
 
 包内布局：
     core/     与界面无关的基础设施（格式化、缩放、提权、缓存路径、线程）
-    backends/ 包管理器后端（当前只有 pacman）
-    ui/       图标、表格模型、对话框、主窗口
+    backends/ 包管理器后端（pacman / apt）
+    ui/       Qt5 前端：图标、表格模型、对话框、主窗口
+    ui_gtk/   GTK3 前端（兜底，没装 PyQt5 也能用）
 """
 
 APP_NAME = "PA-uninstaller"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.3.0"
 REPO_OWNER = "Asunano"
 REPO_NAME = "PA-uninstaller"
 REPO_URL = "https://github.com/Asunano/PA-uninstaller"

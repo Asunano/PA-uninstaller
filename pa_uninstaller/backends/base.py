@@ -36,6 +36,7 @@ class PackageBackend(abc.ABC):
     id = "base"
     display_name = "unknown"
     program = ""          # 实际执行的可执行文件（不含提权前缀）
+    force_program = None  # 强制卸载用另一个程序时填（apt 用 dpkg）；None = program
 
     # ------------------------------------------------------------------ 探测
 
