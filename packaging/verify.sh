@@ -8,7 +8,39 @@ say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 ok()   { printf '  [ok]   %s\n' "$*"; }
 bad()  { printf '  [FAIL] %s\n' "$*"; fail=1; }
 
-export PATH=/tmp/fakepacman:$PATH      # 假 pacman，用于验证后端链路
+# 自带一个最小假 pacman（CI 上没有真 pacman，也没有本机的 /tmp/fakepacman）
+fake_dir="$(mktemp -d)"
+cat > "$fake_dir/pacman" <<'STUB'
+#!/bin/sh
+case "$1" in
+  -Qi)
+    for n in alpha beta gamma; do
+      cat <<PKG
+Name            : $n
+Version         : 1.0-1
+Description     : stub package $n
+Installed Size  : 1.00 MiB
+Install Reason  : Explicitly installed
+Depends On      : None
+Required By     : None
+Optional For    : None
+Provides        : None
+Install Date    : Fri Dec 12 10:00:00 2026
+Install Script  : No
+Install Reason  : Explicitly installed
+PKG
+      printf '\n'
+    done
+    ;;
+  -Qtdq) ;;
+  -Qo) shift; echo "alpha 1.0-1"; echo "    $* is owned by alpha 1.0-1" ;;
+  -V) echo " .--.                  Pacman v7.0.0 - libalpm v15.0.0" ;;
+  *) exit 0 ;;
+esac
+STUB
+chmod 755 "$fake_dir/pacman"
+trap 'rm -rf "$fake_dir"' EXIT
+export PATH="$fake_dir:$PATH"
 version=$(python3 -c 'import re;print(re.search(r"APP_VERSION = \"([^\"]+)\"",open("pa_uninstaller/__init__.py").read()).group(1))')
 
 say "1) pyz 直接运行"
