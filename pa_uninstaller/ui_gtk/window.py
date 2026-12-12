@@ -34,7 +34,7 @@ CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME",
                                          os.path.expanduser("~/.config")), "pa-uninstaller")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "ui-gtk.json")
 
-LAYOUT_VERSION = 3
+LAYOUT_VERSION = 4
 
 COLUMN_CAPS = {
     COL_NAME: (120, 360),
@@ -128,7 +128,7 @@ class Window(Gtk.ApplicationWindow):
         root.pack_start(bar, False, False, 0)
 
         # ---- 列表 + 详情
-        self.paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
         root.pack_start(self.paned, True, True, 0)
 
         self.tree = Gtk.TreeView(model=self.model.sorted)
@@ -167,23 +167,17 @@ class Window(Gtk.ApplicationWindow):
         details_header.pack_start(self.details_close, False, False, 0)
         self.details_box.pack_start(details_header, False, False, 0)
 
-        self.details_view = Gtk.TextView()
-        self.details_view.set_editable(False)
-        self.details_view.set_cursor_visible(False)
-        self.details_view.set_can_focus(False)
-        self.details_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-        self.details_view.set_left_margin(px(8))
-        self.details_view.set_right_margin(px(8))
-        self.details_view.set_top_margin(px(6))
-        self.details_view.set_bottom_margin(px(6))
-        self.details_view.connect("button-press-event", self.on_details_click)
+        details_columns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(10))
+        self.details_view = self._details_text_view(min_width=px(260))
         self.details = self.details_view.get_buffer()
-        details_scroller = Gtk.ScrolledWindow()
-        details_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        details_scroller.set_min_content_width(px(240))
-        details_scroller.set_propagate_natural_width(False)
-        details_scroller.add(self.details_view)
-        self.details_box.pack_start(details_scroller, True, True, 0)
+        left_scroller = self._details_scroller(self.details_view)
+        details_columns.pack_start(left_scroller, True, True, 0)
+
+        self.deps_view = self._details_text_view(min_width=px(220))
+        self.deps = self.deps_view.get_buffer()
+        right_scroller = self._details_scroller(self.deps_view)
+        details_columns.pack_start(right_scroller, True, True, 0)
+        self.details_box.pack_start(details_columns, True, True, 0)
         self.paned.pack2(self.details_box, False, True)
         self.details_box.set_no_show_all(True)   # 初始隐藏，点了行才显示
         self.details_box.hide()
@@ -262,6 +256,27 @@ class Window(Gtk.ApplicationWindow):
         except Exception:  # noqa: BLE001 - 主题太老就算了
             pass
 
+    def _details_text_view(self, min_width=0):
+        view = Gtk.TextView()
+        view.set_editable(False)
+        view.set_cursor_visible(False)
+        view.set_can_focus(False)
+        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        view.set_left_margin(px(8))
+        view.set_right_margin(px(8))
+        view.set_top_margin(px(6))
+        view.set_bottom_margin(px(6))
+        view.connect("button-press-event", self.on_details_click)
+        return view
+
+    def _details_scroller(self, view):
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_min_content_height(px(120))
+        scroller.set_propagate_natural_height(False)
+        scroller.add(view)
+        return scroller
+
     def _fg_color(self):
         rgba = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
         return (rgba.red, rgba.green, rgba.blue)
@@ -280,32 +295,32 @@ class Window(Gtk.ApplicationWindow):
         return button
 
     def _fit_details(self, _widget, allocation):
-        """详情显示时给它 ~px(380)，并保证列表至少留 px(260)。"""
-        if allocation.width <= 0 or not self.details_box.get_visible():
+        """详情在底部，高度约 px(220)；列表至少保留 px(160)。"""
+        if allocation.height <= 0 or not self.details_box.get_visible():
             return
-        table_min = px(260)
-        desired = getattr(self, "_details_width", px(380))
-        position = allocation.width - desired
-        self.paned.set_position(max(table_min, min(position, allocation.width - px(220))))
+        desired = getattr(self, "_details_height", px(220))
+        position = allocation.height - desired
+        self.paned.set_position(max(px(160), min(position, allocation.height - px(120))))
 
     def _show_details_panel(self):
         if self.details_box.get_visible():
             return
         self.details_box.set_no_show_all(False)
         self.details_box.show_all()
-        width = self.paned.get_allocated_width()
-        if width > 0:
-            self.paned.set_position(max(px(260), width - px(380)))
-        self.apply_responsive(self._effective_table_width())
+        height = self.paned.get_allocated_height()
+        if height > 0:
+            desired = getattr(self, "_details_height", px(220))
+            self.paned.set_position(max(px(160), height - desired))
+        self.apply_responsive()
 
     def hide_details(self, clear=True):
-        """关闭右侧详情；默认同时取消选中，避免点同一行时又被弹出来。"""
-        width = self.paned.get_allocated_width()
-        if self.details_box.get_visible() and width > 0:
-            self._details_width = max(px(240), width - self.paned.get_position())
+        """关闭底部详情；默认同时取消选中，避免点同一行时又被弹出来。"""
+        height = self.paned.get_allocated_height()
+        if self.details_box.get_visible() and height > 0:
+            self._details_height = max(px(120), height - self.paned.get_position())
         self.details_box.hide()
         self.details_box.set_no_show_all(True)
-        self.apply_responsive(self._effective_table_width())
+        self.apply_responsive()
         if clear:
             self.tree.get_selection().unselect_all()
             self._anchor_name = None
@@ -515,36 +530,48 @@ class Window(Gtk.ApplicationWindow):
         self.details.set_text("")
         self.details.insert_markup(self.details.get_end_iter(), markup, -1)
 
+    def _set_deps(self, markup):
+        self.deps.set_text("")
+        self.deps.insert_markup(self.deps.get_end_iter(), markup, -1)
+
     def show_placeholder(self):
         self._set_details("<span foreground='#888888'>点一行查看详情；双击整行勾选。</span>")
+        self._set_deps("")
 
     def show_details(self, pkg):
+        """左栏：基础信息；右栏：依赖关系。"""
         esc = html.escape
         dependents = ", ".join(pkg["required_by"])
         url = self.backend.package_page(pkg["name"])
-        parts = [
+
+        basic = [
             "<b><big>%s</big></b> <span foreground='#888888'>%s</span>"
             % (esc(pkg["name"]), esc(pkg["version"])),
             "%s" % (esc(pkg["desc"]) or "（无描述）"),
-            "<span foreground='#888888'>%s</span>" % " · ".join(
-                esc(value) for value in (
-                    pkg["repo"], human_size(pkg["size"]),
-                    "显式安装" if pkg["explicit"] else "作为依赖安装",
-                    pkg["install_date"]) if value),
             "",
+            "<span foreground='#888888'>仓库：%s</span>" % (esc(pkg["repo"]) or "—"),
+            "<span foreground='#888888'>大小：%s</span>" % human_size(pkg["size"]),
+            "<span foreground='#888888'>安装：%s · %s</span>"
+            % ("显式安装" if pkg["explicit"] else "作为依赖安装",
+               esc(pkg["install_date"]) or "—"),
+        ]
+        self._set_details("\n".join(basic))
+
+        deps = [
             "依赖它：<span foreground='%s'>%s</span>"
             % ("#c0392b" if dependents else "#1a7f37",
                esc(dependents) if dependents else "无（没有其他包依赖它）"),
+            "",
             "<span foreground='#888888'>依赖：%s</span>"
-            % esc(", ".join(pkg["depends"])[:320] or "无"),
+            % esc(", ".join(pkg["depends"])[:600] or "无"),
         ]
         if pkg["optional_for"]:
-            parts.append("<span foreground='#888888'>可选依赖它：%s</span>"
-                         % esc(", ".join(pkg["optional_for"])[:240]))
+            deps.append("<span foreground='#888888'>可选依赖它：%s</span>"
+                        % esc(", ".join(pkg["optional_for"])[:300]))
         if pkg["provides"]:
-            parts.append("<span foreground='#888888'>提供：%s</span>"
-                         % esc(", ".join(pkg["provides"])[:240]))
-        self._set_details("\n".join(parts))
+            deps.append("<span foreground='#888888'>提供：%s</span>"
+                        % esc(", ".join(pkg["provides"])[:300]))
+        self._set_deps("\n".join(deps))
         if url:
             tag_name = "pkgpage:%s" % url
             table = self.details.get_tag_table()
@@ -625,9 +652,6 @@ class Window(Gtk.ApplicationWindow):
             self.autofit_column(column_id)
 
     def _effective_table_width(self):
-        """详情展开时按列表实际宽度算响应式断点，不然列会被挤出可视区域。"""
-        if getattr(self, "details_box", None) is not None and self.details_box.get_visible():
-            return max(0, self.paned.get_position())
         return max(0, self.get_size()[0] - px(20))
 
     def apply_responsive(self, width=None):
@@ -639,7 +663,7 @@ class Window(Gtk.ApplicationWindow):
         self.columns[COL_VERSION].set_visible(width >= px(600))
 
     def on_resize(self, _widget, _allocation):
-        self.apply_responsive(self._effective_table_width())
+        self.apply_responsive()
 
     # ------------------------------------------------------------------ 布局持久化
 
@@ -652,9 +676,9 @@ class Window(Gtk.ApplicationWindow):
                 self.resize(int(size[0]), int(size[1]))
             except (TypeError, ValueError):
                 pass
-        position = self.settings.get("paned")
-        if isinstance(position, int):
-            self._details_width = max(px(240), min(px(620), position))
+        height = self.settings.get("details_height")
+        if isinstance(height, int):
+            self._details_height = max(px(120), min(px(520), height))
         widths = self.settings.get("columns")
         if isinstance(widths, list) and len(widths) == 5:
             for column_id, width in zip((COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC),
@@ -671,7 +695,7 @@ class Window(Gtk.ApplicationWindow):
         save_settings({
             "version": LAYOUT_VERSION,
             "size": [width, height],
-            "paned": self._details_width,
+            "details_height": getattr(self, "_details_height", px(220)),
             "name_width": self.col_name.get_width(),
             "columns": [self.columns[column_id].get_width()
                         for column_id in (COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC)],
