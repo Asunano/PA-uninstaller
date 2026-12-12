@@ -3,7 +3,8 @@
 #   ~/.local/bin/pa-uninstaller            启动器（先检查图形工具包 / 图形会话）
 #   ~/.local/share/applications/*.desktop      KDE / GNOME 应用菜单入口
 #
-# 可选：./install.sh --ui=gtk 或 --ui=qt，把前端选择固化进启动器（默认自动选择）
+# 可选：./install.sh --ui=gtk 或 --ui=qt，把前端选择写入
+#       ~/.config/pa-uninstaller/ui（之后可在「关于」里切换）
 set -euo pipefail
 
 src_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -57,12 +58,17 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
     fail "没有检测到图形会话（DISPLAY / WAYLAND_DISPLAY 都是空）。
 终端里可以自检：__SRC__ --check"
 fi
-exec python3 "$src" __UI_ARG__ "$@"
+exec python3 "$src" "$@"
 LAUNCHER
 
 sed -i "s|__SRC__|$src_dir/pa-uninstaller|g" "$bin_dir/pa-uninstaller"
-sed -i "s|__UI_ARG__|$ui_arg|g" "$bin_dir/pa-uninstaller"
 chmod 755 "$bin_dir/pa-uninstaller"
+
+# 前端选择写入配置（不固化进启动器，便于在「关于」里切换）
+if [ -n "$ui_arg" ]; then
+    mkdir -p "$HOME/.config/pa-uninstaller"
+    printf '%s\n' "${ui_arg#--ui=}" > "$HOME/.config/pa-uninstaller/ui"
+fi
 
 # 应用菜单入口（Exec 指向启动器）
 sed "s|^Exec=.*|Exec=$bin_dir/pa-uninstaller|" \
@@ -90,7 +96,7 @@ command -v rsvg-convert >/dev/null 2>&1 \
     && echo "  rsvg-convert  可（SVG 图标转 PNG）" \
     || echo "  rsvg-convert  缺（会有 inkscape/ImageMagick 或通用图标兜底）"
 if [ -n "$ui_arg" ]; then
-    echo "  界面           $ui_arg（已固化到启动器）"
+    echo "  界面           ${ui_arg#--ui=}（已写入 ~/.config/pa-uninstaller/ui）"
 else
     echo "  界面           $ui_kind（自动选择：有 Qt 用 Qt，否则 GTK）"
 fi

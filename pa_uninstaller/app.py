@@ -6,48 +6,24 @@
 import sys
 
 from .backends import detect_backend
+from .core import ui_choice
 from .core.format import human_size
 
 
 def requested_ui(argv):
-    """取最后一个 --ui=；这样启动器固化 gtk 后，命令行里的 --ui=qt 仍可覆盖。"""
-    chosen = None
-    for arg in argv:
-        if arg.startswith("--ui="):
-            chosen = arg.split("=", 1)[1].strip().lower()
-    return chosen
+    return ui_choice.requested_ui(argv)
 
 
 def has_qt():
-    try:
-        import PyQt5.QtWidgets  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    return ui_choice.has_qt()
 
 
 def has_gtk():
-    try:
-        import gi
-
-        gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk  # noqa: F401
-    except (ImportError, ValueError):
-        return False
-    return True
+    return ui_choice.has_gtk()
 
 
 def choose_ui(argv):
-    """返回 'qt' / 'gtk' / None。显式 --ui= 优先，其次 Qt → GTK。"""
-    wanted = requested_ui(argv)
-    if wanted in ("qt", "gtk"):
-        return wanted
-    if wanted in (None, "", "auto"):
-        if has_qt():
-            return "qt"
-        if has_gtk():
-            return "gtk"
-    return None
+    return ui_choice.selected_ui(argv)
 
 
 def _run_qt(backend):

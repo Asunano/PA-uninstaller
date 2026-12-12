@@ -474,7 +474,7 @@ class Uninstaller(QMainWindow):
         self.table.verticalScrollBar().setValue(scroll)
 
     def show_about(self):
-        AboutDialog(self.backend, self).exec_()
+        AboutDialog(self.backend, self, current_ui="qt").exec_()
 
     # ------------------------------------------------------------------ 列宽
 

@@ -22,7 +22,7 @@ from ..backends import detect_backend
 from ..core.format import human_size
 from ..core.fs import path_size
 from ..core.leftovers import HOME_LEFTOVERS, SYSTEM_LEFTOVERS
-from ..core.metrics import px, set_scale, ui_scale_for_screen
+from ..core.metrics import pt, px, set_scale, ui_scale_for_screen
 from ..core.privilege import elevation
 from .dialogs import (AboutDialog, CommandDialog, LeftoverDialog, PackageFilesDialog,
                       ask_confirm, manual_fallback)
@@ -91,27 +91,17 @@ class Window(Gtk.ApplicationWindow):
         self._sort_ascending = True
 
         self.set_title("PA-uninstaller")
-        self.set_default_size(px(1000), px(650))
-        self.set_size_request(px(620), px(400))
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            self.set_default_size(min(px(1000), int(screen.get_width() * 0.58)),
+                                  min(px(650), int(screen.get_height() * 0.66)))
+        else:
+            self.set_default_size(px(1000), px(650))
+        self.set_size_request(min(px(620), px(400)) + px(0), px(400))
         icon = self.icons.named("edit-delete")
         if icon is not None:
             self.set_icon(icon)
         self._apply_css()
-
-        # ---- 顶部
-        header = Gtk.HeaderBar()
-        header.set_show_close_button(True)
-        header.set_title("PA-uninstaller")
-        header.set_subtitle("图形化卸载已安装的软件包")
-        self.btn_refresh = Gtk.Button.new_from_icon_name("view-refresh", Gtk.IconSize.BUTTON)
-        self.btn_refresh.set_tooltip_text("重新读取软件包列表（Ctrl+R）")
-        self.btn_refresh.connect("clicked", lambda *_: self.reload())
-        header.pack_end(self.btn_refresh)
-        self.btn_about = Gtk.Button.new_from_icon_name("help-about", Gtk.IconSize.BUTTON)
-        self.btn_about.set_tooltip_text("关于")
-        self.btn_about.connect("clicked", lambda *_: self.show_about())
-        header.pack_end(self.btn_about)
-        self.set_titlebar(header)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(8))
         root.set_border_width(px(10))
@@ -128,6 +118,13 @@ class Window(Gtk.ApplicationWindow):
         self.mode.set_active(MODE_DESKTOP)
         self.mode.connect("changed", lambda *_: self.apply_filter())
         bar.pack_start(self.mode, False, False, 0)
+        self.btn_refresh = self._tool_button("view-refresh", "刷新",
+                                             "重新读取软件包列表（Ctrl+R）",
+                                             lambda *_: self.reload())
+        bar.pack_start(self.btn_refresh, False, False, 0)
+        self.btn_about = self._tool_button("help-about", "关于", "关于本软件",
+                                           lambda *_: self.show_about())
+        bar.pack_start(self.btn_about, False, False, 0)
         root.pack_start(bar, False, False, 0)
 
         # ---- 列表 + 详情
@@ -150,24 +147,24 @@ class Window(Gtk.ApplicationWindow):
         scroller.add(self.tree)
         self.paned.pack1(scroller, True, False)
 
-        self.details = Gtk.Label()
-        self.details.set_use_markup(True)
-        self.details.set_xalign(0)
-        self.details.set_yalign(0)
-        self.details.set_selectable(True)
-        self.details.set_line_wrap(True)
-        self.details.set_track_visited_links(False)
-        self.details.set_margin_start(px(8))
-        self.details.set_margin_end(px(8))
-        self.details.set_margin_top(px(6))
-        self.details.set_margin_bottom(px(6))
-        self.details.connect("activate-link", self.on_activate_link)
+        self.details_view = Gtk.TextView()
+        self.details_view.set_editable(False)
+        self.details_view.set_cursor_visible(False)
+        self.details_view.set_can_focus(False)
+        self.details_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.details_view.set_left_margin(px(8))
+        self.details_view.set_right_margin(px(8))
+        self.details_view.set_top_margin(px(6))
+        self.details_view.set_bottom_margin(px(6))
+        self.details_view.connect("button-press-event", self.on_details_click)
+        self.details = self.details_view.get_buffer()
         details_scroller = Gtk.ScrolledWindow()
-        details_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        details_scroller.set_min_content_height(px(120))
-        details_scroller.add(self.details)
-        self.paned.pack2(details_scroller, False, False)
-        self.paned.set_position(px(430))
+        details_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        details_scroller.set_min_content_height(px(90))
+        details_scroller.set_propagate_natural_height(False)
+        details_scroller.add(self.details_view)
+        self.paned.pack2(details_scroller, False, True)
+        self.paned.connect("size-allocate", self._fit_paned)
 
         # ---- 底部操作区
         options = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(10))
@@ -225,16 +222,51 @@ class Window(Gtk.ApplicationWindow):
     # ------------------------------------------------------------------ 外观
 
     def _apply_css(self):
-        css = b"""
+        """按 core.metrics 的缩放值统一控件高度/字号，尽量与 Qt 版一致。"""
+        css = ("""
         label.dim-label { opacity: 0.62; }
-        """
+        window { font-size: %.1fpt; }
+        button { min-height: %dpx; padding-left: %dpx; padding-right: %dpx; }
+        entry { min-height: %dpx; }
+        combobox button { min-height: %dpx; }
+        treeview.view { padding-top: 0; padding-bottom: 0; }
+        treeview header button { padding-left: %dpx; padding-right: %dpx; }
+        """ % (pt(10.0), px(32), px(10), px(10), px(32), px(32), px(8), px(18))).encode()
         provider = Gtk.CssProvider()
         try:
             provider.load_from_data(css)
-            Gtk.StyleContext.add_provider_for_screen(
-                Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         except Exception:  # noqa: BLE001 - 主题太老就算了
             pass
+
+    def _tool_button(self, icon_name, label, tooltip, callback):
+        """带图标+文字的按钮（Qt 版就是这样，不用纯图标按钮）。"""
+        button = Gtk.Button()
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
+        box.pack_start(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON), False, False, 0)
+        box.pack_start(Gtk.Label(label=label), False, False, 0)
+        button.add(box)
+        button.set_tooltip_text(tooltip)
+        button.connect("clicked", callback)
+        return button
+
+    def _fit_paned(self, _widget, allocation):
+        """首次分配时给详情 ~px(190)；之后只做边界钳制，别挤掉底部工具条。"""
+        if allocation.height <= 0:
+            return
+        low = px(140)
+        high = max(low, allocation.height - px(80))
+        if not getattr(self, "_paned_ready", False):
+            self._paned_ready = True
+            saved = getattr(self, "_paned_saved", None)
+            if saved:
+                self.paned.set_position(max(low, min(saved, high)))
+            else:
+                self.paned.set_position(max(low, allocation.height - px(190)))
+            return
+        position = self.paned.get_position()
+        if position < low or position > high:
+            self.paned.set_position(max(low, min(position, high)))
 
     def _install_accels(self):
         """和 Qt 版对齐的快捷键：Ctrl+F 搜索、Ctrl+R 刷新、Ctrl+Return 卸载。"""
@@ -259,7 +291,7 @@ class Window(Gtk.ApplicationWindow):
         pixbuf.set_property("xpad", px(3))
         text = Gtk.CellRendererText()
         text.set_property("ellipsize", Pango.EllipsizeMode.END)
-        text.set_property("height", px(30))          # 行高对齐 Qt 版的 32px
+        text.set_property("height", px(28))          # 行高对齐 Qt 版（+主题内边距≈36px）
         column = Gtk.TreeViewColumn("包名")
         column.pack_start(toggle, False)
         column.pack_start(pixbuf, False)
@@ -269,7 +301,9 @@ class Window(Gtk.ApplicationWindow):
         column.add_attribute(text, "text", COL_NAME)
         column.set_sort_column_id(COL_NAME)
         column.set_resizable(True)
-        column.set_min_width(px(160))
+        column.set_min_width(px(120))
+        column.set_fixed_width(px(220))
+        column.set_alignment(0.0)
         self.tree.append_column(column)
         self.col_name = column
 
@@ -282,7 +316,7 @@ class Window(Gtk.ApplicationWindow):
         for title, column_id, width, expand in specs:
             renderer = Gtk.CellRendererText()
             renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
-            renderer.set_property("height", px(30))
+            renderer.set_property("height", px(28))
             view_column = Gtk.TreeViewColumn(title, renderer, text=column_id)
             if column_id == COL_KIND:
                 view_column.add_attribute(renderer, "foreground-set", COL_KIND_DIM)
@@ -291,6 +325,7 @@ class Window(Gtk.ApplicationWindow):
             view_column.set_expand(expand)
             view_column.set_min_width(width // 2)
             view_column.set_fixed_width(width)
+            view_column.set_alignment(0.0)
             self.tree.append_column(view_column)
             self.columns[column_id] = view_column
 
@@ -336,6 +371,7 @@ class Window(Gtk.ApplicationWindow):
             self._row_path[row[COL_NAME]] = index
         self.apply_filter()
         self.refresh_status()
+        self.autofit_column(COL_NAME)
         self._warm_icons()
         return False
 
@@ -430,8 +466,12 @@ class Window(Gtk.ApplicationWindow):
         self._anchor_name = packages[0]["name"]
         self.show_details(packages[0])
 
+    def _set_details(self, markup):
+        self.details.set_text("")
+        self.details.insert_markup(self.details.get_end_iter(), markup, -1)
+
     def show_placeholder(self):
-        self.details.set_markup("<span foreground='#888888'>点一行查看详情；双击整行勾选。</span>")
+        self._set_details("<span foreground='#888888'>点一行查看详情；双击整行勾选。</span>")
 
     def show_details(self, pkg):
         esc = html.escape
@@ -461,11 +501,21 @@ class Window(Gtk.ApplicationWindow):
                          % esc(", ".join(pkg["provides"])[:240]))
         if url:
             parts.append("<a href='%s'>在浏览器打开软件包页面</a>" % html.escape(url))
-        self.details.set_markup("\n".join(parts))
+        self._set_details("\n".join(parts))
 
-    def on_activate_link(self, _label, uri):
-        self.open_uri(uri)
-        return True
+    def on_details_click(self, _widget, event):
+        """TextView 里点到 <a> 标签时自己处理（替代 Gtk.Label 的 activate-link）。"""
+        if event.button != 1:
+            return False
+        x, y = self.details_view.window_to_buffer_coords(Gtk.TextWindowType.TEXT,
+                                                         int(event.x), int(event.y))
+        tags = self.details_view.get_iter_at_location(x, y)[1]
+        for tag in tags.get_tags():
+            uri = tag.get_property("href") or None
+            if uri:
+                self.open_uri(uri)
+                return True
+        return False
 
     # ------------------------------------------------------------------ 排序 / 列宽
 
@@ -546,7 +596,7 @@ class Window(Gtk.ApplicationWindow):
                 pass
         position = self.settings.get("paned")
         if isinstance(position, int):
-            self.paned.set_position(max(px(120), min(position, px(900))))
+            self._paned_saved = max(px(120), min(position, px(900)))
         widths = self.settings.get("columns")
         if isinstance(widths, list) and len(widths) == 5:
             for column_id, width in zip((COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC),

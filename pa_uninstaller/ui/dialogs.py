@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
 from .. import APP_NAME, APP_VERSION, RELEASES_URL, REPO_URL
 from ..core.format import human_size
 from ..core.fs import path_size
+from ..core import ui_choice
 from ..core.metrics import pt, px
 from ..core.privilege import elevation, find_terminal, open_in_terminal
 from ..core.tools import RM
@@ -122,8 +123,9 @@ class CommandDialog(QDialog):
 class AboutDialog(QDialog):
     """关于页：版本、运行环境、检查更新、仓库地址。"""
 
-    def __init__(self, backend=None, parent=None):
+    def __init__(self, backend=None, parent=None, current_ui="qt"):
         super().__init__(parent)
+        self.current_ui = current_ui
         self.setWindowTitle("关于 %s" % APP_NAME)
         self.resize(px(480), px(340))
         self.release_url = RELEASES_URL
@@ -179,6 +181,21 @@ class AboutDialog(QDialog):
         self.status_label = QLabel("", self)
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
+
+        ui_row = QHBoxLayout()
+        ui_row.addWidget(QLabel("界面："))
+        current_label = QLabel("Qt" if self.current_ui == "qt" else "GTK")
+        current_label.setStyleSheet("font-weight: bold;")
+        ui_row.addWidget(current_label)
+        ui_row.addStretch(1)
+        for ui, name in (("qt", "Qt"), ("gtk", "GTK")):
+            if ui == self.current_ui or ui not in ui_choice.available_uis():
+                continue
+            button = QPushButton("切换到 %s" % name, self)
+            button.setMinimumHeight(px(30))
+            button.clicked.connect(lambda _checked=False, target=ui: self.switch_ui(target))
+            ui_row.addWidget(button)
+        layout.addLayout(ui_row)
         layout.addStretch(1)
 
         buttons = QHBoxLayout()
@@ -205,6 +222,16 @@ class AboutDialog(QDialog):
         close_button.clicked.connect(self.accept)
         buttons.addWidget(close_button)
         layout.addLayout(buttons)
+
+    def switch_ui(self, ui):
+        """写入配置并以另一端重启；当前进程退出。"""
+        try:
+            ui_choice.write_config(ui)
+            ui_choice.relaunch(ui)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "切换失败", str(exc))
+            return
+        QApplication.quit()
 
     def check_updates(self):
         self.status_label.setText("正在检查更新…")

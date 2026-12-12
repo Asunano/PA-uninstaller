@@ -14,6 +14,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from .. import APP_NAME, APP_VERSION, REPO_URL, RELEASES_URL
+from ..core import ui_choice
 from ..core.format import human_size
 from ..core.fs import path_size
 from ..core.metrics import px
@@ -155,8 +156,9 @@ class CommandDialog(Gtk.Dialog):
 
 
 class AboutDialog(Gtk.Dialog):
-    def __init__(self, backend=None, parent=None):
+    def __init__(self, backend=None, parent=None, current_ui="gtk"):
         super().__init__(title="关于 %s" % APP_NAME, transient_for=parent, modal=True)
+        self.current_ui = current_ui
         self.set_default_size(px(460), px(320))
         self.release_url = RELEASES_URL
 
@@ -213,6 +215,20 @@ class AboutDialog(Gtk.Dialog):
         self.status_label.set_line_wrap(True)
         content.pack_start(self.status_label, False, False, 0)
 
+        ui_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
+        ui_row.pack_start(Gtk.Label(label="界面："), False, False, 0)
+        current = Gtk.Label()
+        current.set_markup("<b>%s</b>" % ("Qt" if self.current_ui == "qt" else "GTK"))
+        ui_row.pack_start(current, False, False, 0)
+        ui_row.pack_start(Gtk.Box(), True, True, 0)
+        for ui, name in (("qt", "Qt"), ("gtk", "GTK")):
+            if ui == self.current_ui or ui not in ui_choice.available_uis():
+                continue
+            switch = Gtk.Button(label="切换到 %s" % name)
+            switch.connect("clicked", lambda _b, target=ui: self.switch_ui(target))
+            ui_row.pack_start(switch, False, False, 0)
+        content.pack_start(ui_row, False, False, 0)
+
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
         self.update_button = Gtk.Button(label="检查更新")
         self.update_button.connect("clicked", self.check_updates)
@@ -229,6 +245,18 @@ class AboutDialog(Gtk.Dialog):
         self.add_button("关闭", Gtk.ResponseType.CLOSE)
         self.connect("response", lambda *_: self.destroy())
         self.show_all()
+
+    def switch_ui(self, ui):
+        try:
+            ui_choice.write_config(ui)
+            ui_choice.relaunch(ui)
+        except (OSError, ValueError) as exc:
+            self.status_label.set_text("切换失败：%s" % exc)
+            return
+        application = self.get_transient_for().get_application() if self.get_transient_for() else None
+        self.destroy()
+        if application is not None:
+            application.quit()
 
     def _open_url(self, url):
         try:
