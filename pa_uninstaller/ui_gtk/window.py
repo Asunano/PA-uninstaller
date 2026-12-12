@@ -499,9 +499,16 @@ class Window(Gtk.ApplicationWindow):
         if pkg["provides"]:
             parts.append("<span foreground='#888888'>提供：%s</span>"
                          % esc(", ".join(pkg["provides"])[:240]))
-        if url:
-            parts.append("<a href='%s'>在浏览器打开软件包页面</a>" % html.escape(url))
         self._set_details("\n".join(parts))
+        if url:
+            tag_name = "pkgpage:%s" % url
+            table = self.details.get_tag_table()
+            tag = table.lookup(tag_name)
+            if tag is None:
+                tag = self.details.create_tag(tag_name, foreground="#1c71d8",
+                                              underline=Pango.Underline.SINGLE)
+            self.details.insert_with_tags(self.details.get_end_iter(),
+                                          "\n在浏览器打开软件包页面", tag)
 
     def on_details_click(self, _widget, event):
         """TextView 里点到 <a> 标签时自己处理（替代 Gtk.Label 的 activate-link）。"""
@@ -511,9 +518,9 @@ class Window(Gtk.ApplicationWindow):
                                                          int(event.x), int(event.y))
         tags = self.details_view.get_iter_at_location(x, y)[1]
         for tag in tags.get_tags():
-            uri = tag.get_property("href") or None
-            if uri:
-                self.open_uri(uri)
+            name = tag.get_property("name") or ""
+            if name.startswith("pkgpage:"):
+                self.open_uri(name.split(":", 1)[1])
                 return True
         return False
 
