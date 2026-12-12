@@ -20,7 +20,7 @@ jobs:
       - name: Install GTK3 (system python)
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 xvfb
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 xvfb libarchive-tools
       - name: Byte-compile
         run: python -m compileall -q pa_uninstaller tests
       - name: Unit tests
