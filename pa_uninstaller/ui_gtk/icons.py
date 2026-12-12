@@ -88,6 +88,54 @@ def app_icon(size=64):
     return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
 
 
+def glyph_icon(kind, size=16, color=(0.2, 0.2, 0.2)):
+    """工具栏/详情头用的小图标：按给定前景色现画，避免主题给出白色图标看不清。"""
+    try:
+        import cairo
+        from gi.repository import Gdk
+    except Exception:  # noqa: BLE001
+        return None
+
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+    ctx = cairo.Context(surface)
+    ctx.set_source_rgb(*color)
+    ctx.set_line_width(max(1.2, size * 0.09))
+    ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+    ctx.set_line_join(cairo.LINE_JOIN_ROUND)
+
+    c = size / 2
+    if kind == "refresh":
+        r = size * 0.32
+        ctx.arc(c, c, r, -2.4, 1.6)
+        ctx.stroke()
+        # 箭头
+        ax, ay = c + r * 0.05, c - r
+        ctx.move_to(ax - size * 0.16, ay + size * 0.02)
+        ctx.line_to(ax + size * 0.10, ay + size * 0.06)
+        ctx.line_to(ax - size * 0.02, ay + size * 0.24)
+        ctx.close_path()
+        ctx.fill()
+    elif kind == "info":
+        r = size * 0.36
+        ctx.arc(c, c, r, 0, 2 * 3.14159)
+        ctx.stroke()
+        ctx.arc(c, c - r * 0.45, size * 0.055, 0, 2 * 3.14159)
+        ctx.fill()
+        ctx.rectangle(c - size * 0.045, c - r * 0.05, size * 0.09, r * 0.75)
+        ctx.fill()
+    elif kind == "close":
+        m = size * 0.28
+        ctx.move_to(m, m)
+        ctx.line_to(size - m, size - m)
+        ctx.move_to(size - m, m)
+        ctx.line_to(m, size - m)
+        ctx.stroke()
+    else:
+        return None
+
+    return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
+
+
 def icon_roots():
     bases = [os.path.expanduser("~/.local/share"), "/usr/local/share", "/usr/share"]
     for extra in os.environ.get("XDG_DATA_DIRS", "").split(":"):

@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
     QSplitter,
     QTableView,
     QTextBrowser,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -116,7 +117,8 @@ class Uninstaller(QMainWindow):
         root.addLayout(bar)
 
         # ---- 列表 + 详情
-        self.splitter = QSplitter(Qt.Vertical, self)
+        # 左右分栏：左侧列表，右侧详情（点行后才出现）
+        self.splitter = QSplitter(Qt.Horizontal, self)
         splitter = self.splitter
         root.addWidget(splitter, 1)
 
@@ -170,13 +172,35 @@ class Uninstaller(QMainWindow):
         self.table.setColumnWidth(COL_KIND, px(54))
         splitter.addWidget(self.table)
 
+        self.details_panel = QWidget(self)
+        self.details_panel.setMinimumWidth(px(240))
+        panel_layout = QVBoxLayout(self.details_panel)
+        panel_layout.setContentsMargins(px(6), px(6), px(6), px(6))
+        panel_layout.setSpacing(px(4))
+
+        details_header = QHBoxLayout()
+        details_header.setContentsMargins(0, 0, 0, 0)
+        details_title = QLabel("详情", self)
+        details_title.setStyleSheet("color: #777;")
+        details_header.addWidget(details_title)
+        details_header.addStretch(1)
+        self.btn_close_details = QToolButton(self)
+        self.btn_close_details.setText("×")
+        self.btn_close_details.setToolTip("关闭详情")
+        self.btn_close_details.setAutoRaise(True)
+        self.btn_close_details.clicked.connect(lambda: self.hide_details())
+        details_header.addWidget(self.btn_close_details)
+        panel_layout.addLayout(details_header)
+
         self.details = QTextBrowser(self)
         self.details.setOpenExternalLinks(True)
-        self.details.setMinimumHeight(120)
         self.details.setStyleSheet(
             "QTextBrowser { padding: %dpx %dpx; }" % (px(6), px(10)))
-        splitter.addWidget(self.details)
-        splitter.setSizes([px(430), px(190)])
+        panel_layout.addWidget(self.details, 1)
+
+        self._details_width = px(380)
+        self.details_panel.setVisible(False)
+        splitter.addWidget(self.details_panel)
 
         # ---- 底部操作区
         options = QHBoxLayout()
@@ -408,10 +432,31 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 详情
 
+    def _show_details_panel(self):
+        if self.details_panel.isVisible():
+            return
+        self.details_panel.setVisible(True)
+        total = max(self.splitter.width(), px(600))
+        width = max(px(240), min(self._details_width, total - px(300)))
+        self.splitter.setSizes([total - width, width])
+        self.apply_responsive()
+
+    def hide_details(self, clear=True):
+        sizes = self.splitter.sizes()
+        if sizes and sizes[1] > 0:
+            self._details_width = sizes[1]
+        self.details_panel.setVisible(False)
+        if clear:
+            self.table.clearSelection()
+            self.table.setCurrentIndex(self.model.index(-1, -1))
+        self.show_placeholder()
+        self.apply_responsive()
+
     def show_details(self, current, _previous):
         if not current.isValid():
-            self.show_placeholder()
+            self.hide_details(clear=False)
             return
+        self._show_details_panel()
         pkg = self.model.rows[self.proxy.mapToSource(current).row()]
 
         esc = html.escape
@@ -512,7 +557,7 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 布局
 
-    LAYOUT_VERSION = 2
+    LAYOUT_VERSION = 3
 
     def restore_layout(self):
         try:
@@ -527,10 +572,10 @@ class Uninstaller(QMainWindow):
                 self.resize(min(self.width(), int(available.width() * 0.92)),
                             min(self.height(), int(available.height() * 0.9)))
         self.apply_responsive(self.width())
-        sizes = self.settings.value("splitter")
-        if isinstance(sizes, list) and len(sizes) == 2:
+        details_width = self.settings.value("details_width")
+        if details_width is not None:
             try:
-                self.splitter.setSizes([int(sizes[0]), int(sizes[1])])
+                self._details_width = max(px(240), min(int(details_width), px(620)))
             except (TypeError, ValueError):
                 pass
         widths = self.settings.value("columns")
@@ -544,18 +589,26 @@ class Uninstaller(QMainWindow):
     def save_layout(self):
         self.settings.setValue("ui_version", self.LAYOUT_VERSION)
         self.settings.setValue("geometry", self.saveGeometry())
-        self.settings.setValue("splitter", self.splitter.sizes())
+        self.settings.setValue("details_width", self._details_width)
         self.settings.setValue("columns", [self.table.columnWidth(c) for c in range(len(HEADERS))])
 
-    def apply_responsive(self, width):
+    def _effective_table_width(self):
+        if self.details_panel.isVisible():
+            sizes = self.splitter.sizes()
+            if sizes and sizes[0] > 0:
+                return sizes[0]
+        return max(0, self.width() - px(20))
+
+    def apply_responsive(self, width=None):
         """窄窗口下先隐藏次要列，保证包名/描述不被挤没。"""
-        self.table.setColumnHidden(COL_DATE, width < px(920))
-        self.table.setColumnHidden(COL_KIND, width < px(780))
-        self.table.setColumnHidden(COL_VERSION, width < px(680))
+        width = width or self._effective_table_width()
+        self.table.setColumnHidden(COL_DATE, width < px(900))
+        self.table.setColumnHidden(COL_KIND, width < px(760))
+        self.table.setColumnHidden(COL_VERSION, width < px(600))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.apply_responsive(self.width())
+        self.apply_responsive()
 
     def shutdown(self):
         """线程还在跑就退出会触发 QThread 析构崩溃，这里先等它们结束。"""

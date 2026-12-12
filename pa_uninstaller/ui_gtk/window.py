@@ -26,7 +26,7 @@ from ..core.metrics import pt, px, set_scale, ui_scale_for_screen
 from ..core.privilege import elevation
 from .dialogs import (AboutDialog, CommandDialog, LeftoverDialog, PackageFilesDialog,
                       ask_confirm, manual_fallback)
-from .icons import IconResolver, app_icon
+from .icons import IconResolver, app_icon, glyph_icon
 from .model import (COL_CHECK, COL_DATE, COL_DESC, COL_ICON, COL_KIND, COL_KIND_DIM,
                     COL_NAME, COL_PKG, COL_SIZE, COL_VERSION, MODE_DESKTOP, PackageStore)
 
@@ -34,7 +34,7 @@ CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME",
                                          os.path.expanduser("~/.config")), "pa-uninstaller")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "ui-gtk.json")
 
-LAYOUT_VERSION = 2
+LAYOUT_VERSION = 3
 
 COLUMN_CAPS = {
     COL_NAME: (120, 360),
@@ -118,17 +118,17 @@ class Window(Gtk.ApplicationWindow):
         self.mode.set_active(MODE_DESKTOP)
         self.mode.connect("changed", lambda *_: self.apply_filter())
         bar.pack_start(self.mode, False, False, 0)
-        self.btn_refresh = self._tool_button("view-refresh", "刷新",
+        self.btn_refresh = self._tool_button("refresh", "刷新",
                                              "重新读取软件包列表（Ctrl+R）",
                                              lambda *_: self.reload())
         bar.pack_start(self.btn_refresh, False, False, 0)
-        self.btn_about = self._tool_button("help-about", "关于", "关于本软件",
+        self.btn_about = self._tool_button("info", "关于", "关于本软件",
                                            lambda *_: self.show_about())
         bar.pack_start(self.btn_about, False, False, 0)
         root.pack_start(bar, False, False, 0)
 
         # ---- 列表 + 详情
-        self.paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+        self.paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         root.pack_start(self.paned, True, True, 0)
 
         self.tree = Gtk.TreeView(model=self.model.sorted)
@@ -147,6 +147,26 @@ class Window(Gtk.ApplicationWindow):
         scroller.add(self.tree)
         self.paned.pack1(scroller, True, False)
 
+        self.details_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
+        self.details_box.set_border_width(px(6))
+        details_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
+        details_title = Gtk.Label(label="详情")
+        details_title.get_style_context().add_class("dim-label")
+        details_header.pack_start(details_title, False, False, 0)
+        details_header.pack_start(Gtk.Box(), True, True, 0)
+        self.details_close = Gtk.Button()
+        self.details_close.set_relief(Gtk.ReliefStyle.NONE)
+        close_pixbuf = glyph_icon("close", px(16), self._fg_color())
+        if close_pixbuf is not None:
+            self.details_close.set_image(Gtk.Image.new_from_pixbuf(close_pixbuf))
+            self.details_close.set_always_show_image(True)
+        else:
+            self.details_close.set_label("×")
+        self.details_close.set_tooltip_text("关闭详情")
+        self.details_close.connect("clicked", lambda *_: self.hide_details())
+        details_header.pack_start(self.details_close, False, False, 0)
+        self.details_box.pack_start(details_header, False, False, 0)
+
         self.details_view = Gtk.TextView()
         self.details_view.set_editable(False)
         self.details_view.set_cursor_visible(False)
@@ -159,12 +179,15 @@ class Window(Gtk.ApplicationWindow):
         self.details_view.connect("button-press-event", self.on_details_click)
         self.details = self.details_view.get_buffer()
         details_scroller = Gtk.ScrolledWindow()
-        details_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        details_scroller.set_min_content_height(px(90))
-        details_scroller.set_propagate_natural_height(False)
+        details_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        details_scroller.set_min_content_width(px(240))
+        details_scroller.set_propagate_natural_width(False)
         details_scroller.add(self.details_view)
-        self.paned.pack2(details_scroller, False, True)
-        self.paned.connect("size-allocate", self._fit_paned)
+        self.details_box.pack_start(details_scroller, True, True, 0)
+        self.paned.pack2(self.details_box, False, True)
+        self.details_box.set_no_show_all(True)   # 初始隐藏，点了行才显示
+        self.details_box.hide()
+        self.paned.connect("size-allocate", self._fit_details)
 
         # ---- 底部操作区
         options = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(10))
@@ -239,34 +262,54 @@ class Window(Gtk.ApplicationWindow):
         except Exception:  # noqa: BLE001 - 主题太老就算了
             pass
 
-    def _tool_button(self, icon_name, label, tooltip, callback):
-        """带图标+文字的按钮（Qt 版就是这样，不用纯图标按钮）。"""
+    def _fg_color(self):
+        rgba = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        return (rgba.red, rgba.green, rgba.blue)
+
+    def _tool_button(self, kind, label, tooltip, callback):
+        """带图标+文字的按钮；图标按主题前景色现画，不会出现白色图标看不清。"""
         button = Gtk.Button()
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
-        box.pack_start(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON), False, False, 0)
+        pixbuf = glyph_icon(kind, px(16), self._fg_color())
+        if pixbuf is not None:
+            box.pack_start(Gtk.Image.new_from_pixbuf(pixbuf), False, False, 0)
         box.pack_start(Gtk.Label(label=label), False, False, 0)
         button.add(box)
         button.set_tooltip_text(tooltip)
         button.connect("clicked", callback)
         return button
 
-    def _fit_paned(self, _widget, allocation):
-        """首次分配时给详情 ~px(190)；之后只做边界钳制，别挤掉底部工具条。"""
-        if allocation.height <= 0:
+    def _fit_details(self, _widget, allocation):
+        """详情显示时给它 ~px(380)，并保证列表至少留 px(260)。"""
+        if allocation.width <= 0 or not self.details_box.get_visible():
             return
-        low = px(140)
-        high = max(low, allocation.height - px(80))
-        if not getattr(self, "_paned_ready", False):
-            self._paned_ready = True
-            saved = getattr(self, "_paned_saved", None)
-            if saved:
-                self.paned.set_position(max(low, min(saved, high)))
-            else:
-                self.paned.set_position(max(low, allocation.height - px(190)))
+        table_min = px(260)
+        desired = getattr(self, "_details_width", px(380))
+        position = allocation.width - desired
+        self.paned.set_position(max(table_min, min(position, allocation.width - px(220))))
+
+    def _show_details_panel(self):
+        if self.details_box.get_visible():
             return
-        position = self.paned.get_position()
-        if position < low or position > high:
-            self.paned.set_position(max(low, min(position, high)))
+        self.details_box.set_no_show_all(False)
+        self.details_box.show_all()
+        width = self.paned.get_allocated_width()
+        if width > 0:
+            self.paned.set_position(max(px(260), width - px(380)))
+        self.apply_responsive(self._effective_table_width())
+
+    def hide_details(self, clear=True):
+        """关闭右侧详情；默认同时取消选中，避免点同一行时又被弹出来。"""
+        width = self.paned.get_allocated_width()
+        if self.details_box.get_visible() and width > 0:
+            self._details_width = max(px(240), width - self.paned.get_position())
+        self.details_box.hide()
+        self.details_box.set_no_show_all(True)
+        self.apply_responsive(self._effective_table_width())
+        if clear:
+            self.tree.get_selection().unselect_all()
+            self._anchor_name = None
+            self.show_placeholder()
 
     def _install_accels(self):
         """和 Qt 版对齐的快捷键：Ctrl+F 搜索、Ctrl+R 刷新、Ctrl+Return 卸载。"""
@@ -462,7 +505,9 @@ class Window(Gtk.ApplicationWindow):
         if not packages:
             self._anchor_name = None
             self.show_placeholder()
+            self.hide_details(clear=False)
             return
+        self._show_details_panel()
         self._anchor_name = packages[0]["name"]
         self.show_details(packages[0])
 
@@ -579,16 +624,22 @@ class Window(Gtk.ApplicationWindow):
         for column_id in (COL_NAME, COL_VERSION, COL_SIZE, COL_DATE, COL_KIND):
             self.autofit_column(column_id)
 
-    def apply_responsive(self, width):
+    def _effective_table_width(self):
+        """详情展开时按列表实际宽度算响应式断点，不然列会被挤出可视区域。"""
+        if getattr(self, "details_box", None) is not None and self.details_box.get_visible():
+            return max(0, self.paned.get_position())
+        return max(0, self.get_size()[0] - px(20))
+
+    def apply_responsive(self, width=None):
+        width = width or self._effective_table_width()
         if not width or width <= 1:
             return
-        self.columns[COL_DATE].set_visible(width >= px(920))
-        self.columns[COL_KIND].set_visible(width >= px(780))
-        self.columns[COL_VERSION].set_visible(width >= px(680))
+        self.columns[COL_DATE].set_visible(width >= px(900))
+        self.columns[COL_KIND].set_visible(width >= px(760))
+        self.columns[COL_VERSION].set_visible(width >= px(600))
 
     def on_resize(self, _widget, _allocation):
-        # 用窗口自身宽度（和 Qt 版 self.width() 一致），不用 allocation——后者在各家 WM 下会差几像素
-        self.apply_responsive(self.get_size()[0])
+        self.apply_responsive(self._effective_table_width())
 
     # ------------------------------------------------------------------ 布局持久化
 
@@ -603,7 +654,7 @@ class Window(Gtk.ApplicationWindow):
                 pass
         position = self.settings.get("paned")
         if isinstance(position, int):
-            self._paned_saved = max(px(120), min(position, px(900)))
+            self._details_width = max(px(240), min(px(620), position))
         widths = self.settings.get("columns")
         if isinstance(widths, list) and len(widths) == 5:
             for column_id, width in zip((COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC),
@@ -620,7 +671,7 @@ class Window(Gtk.ApplicationWindow):
         save_settings({
             "version": LAYOUT_VERSION,
             "size": [width, height],
-            "paned": self.paned.get_position(),
+            "paned": self._details_width,
             "name_width": self.col_name.get_width(),
             "columns": [self.columns[column_id].get_width()
                         for column_id in (COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC)],
