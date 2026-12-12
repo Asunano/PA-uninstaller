@@ -2,13 +2,13 @@
 
 # PA-uninstaller
 
-**面向 Arch 系的图形化软件卸载器**
+**适用于大多数 Linux 发行版的图形化软件卸载器**
 
 查清楚装了哪些包、多大、被谁依赖，再让 `pacman` / `apt` 干净地删掉。
 
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyQt5](https://img.shields.io/badge/UI-PyQt5-41CD52?logo=qt&logoColor=white)](https://pypi.org/project/PyQt5/)
-[![Arch Linux](https://img.shields.io/badge/OS-Arch%20%2F%20CachyOS%20%2F%20Manjaro-1793D1?logo=archlinux&logoColor=white)](https://archlinux.org/)
+[![Linux](https://img.shields.io/badge/OS-Linux-FCC624?logo=linux&logoColor=black)](https://www.kernel.org/)
 [![pacman](https://img.shields.io/badge/backend-pacman-1793D1)](https://wiki.archlinux.org/title/pacman)
 [![apt](https://img.shields.io/badge/backend-apt-E95420)](https://wiki.debian.org/Apt)
 [![Release](https://img.shields.io/github/v/release/Asunano/PA-uninstaller?color=blue)](https://github.com/Asunano/PA-uninstaller/releases)
@@ -26,20 +26,20 @@
 
 ## 为什么是 PA-uninstaller
 
-Arch 系卸载软件包的标准做法是 `pacman -Rns <包名>`。命令本身没有问题，问题在于**执行之前**：包名要靠记忆或 `pacman -Q | grep`，大小、安装日期、反向依赖要一条条 `pacman -Qi` 去翻，删完还剩哪些配置要再跑一遍 `find`。
+卸载软件包的标准做法是 `pacman -Rns <包名>`（Arch 系）或 `apt remove <包名>`（Debian 系）。命令本身没有问题，问题在于**执行之前**：包名要靠记忆或 `pacman -Q | grep`，大小、安装日期、反向依赖要一条条 `pacman -Qi` / `apt show` 去翻，删完还剩哪些配置要再跑一遍 `find`。
 
-现成的图形前端（Octopi、pamac）确实存在，但它们都是“全功能包管理器”：需要拉 `qtermwidget`、`qt-sudo`、`libpamac-full`、`vala`、`cmake` 之类一长串依赖，为了卸载而安装它们并不划算。
+现成的图形前端（Octopi、pamac、Synaptic）确实存在，但它们多是"全功能包管理器"：需要拉 `qtermwidget`、`qt-sudo`、`libpamac-full`、`vala`、`cmake` 之类一长串依赖，为了卸载而安装它们并不划算。
 
-PA-uninstaller 只做一件事：**把卸载前需要判断的信息和卸载后的收尾放到一个窗口里**。它不实现自己的删除逻辑，最终执行的仍然是 `pacman`（Debian 系上是 `apt`/`dpkg`）：
+PA-uninstaller 只做一件事：**把卸载前需要判断的信息和卸载后的收尾放到一个窗口里**。它不实现自己的删除逻辑，最终执行的仍然是系统的包管理器——Arch 系上 `pacman`，Debian 系上 `apt`/`dpkg`，启动时自动探测：
 
-- 依赖检查、事务冲突、`.pacsave` 备份策略全部沿用 pacman 的语义；
-- 提示和错误来自 pacman 原文，不是二次翻译；
+- 依赖检查、事务冲突、残留策略全部沿用包管理器自身的语义；
+- 提示和错误来自 pacman / apt 原文，不是二次翻译；
 - 提权走系统 polkit，密码不经过本程序。
 
 取舍同样明确：
 
 - **做**：包列表与筛选、详情、批量勾选、卸载参数、孤儿包、卸载后残留扫描、多后端接口。
-- **不做**：仓库同步、系统升级、AUR 构建、Flatpak/Snap 管理——这些交给 `pacman -Syu`、AUR helper 和各自的工具。
+- **不做**：仓库同步、系统升级、AUR 构建、Flatpak/Snap 管理——这些交给 `pacman -Syu` / `apt upgrade`、AUR helper 和各自的工具。
 
 ## 特性
 
@@ -57,18 +57,18 @@ PA-uninstaller 只做一件事：**把卸载前需要判断的信息和卸载后
 
 ### 3. 卸载流程可核对
 
-- 三个选项对应 pacman 语义：`-Rs` 顺带删除不再被需要的依赖（默认开）、`-n` 直接删除配置文件而不留 `.pacsave`、`-Rc` 级联删除（危险）。
+- 三个选项（pacman 后端）：`-Rs` 顺带删除不再被需要的依赖（默认开）、`-n` 直接删除配置文件而不留 `.pacsave`、`-Rc` 级联删除（危险）。apt 后端对应 `remove`/`autoremove`（默认开）与 `purge`，并附 `Dpkg::Options` 防止无人值守时 debconf 卡住；`-Rc` 无对应语义，自动禁用。
 - 确认框里打印将要执行的完整命令，并对核心包、被依赖包给出红色提示。
-- 执行时附带 `--noconfirm`：确认已经在对话框里做过，pacman 不会在无人值守的 stdin 上等待 `[Y/n]`。
-- 输出窗口流式显示 pacman 原文，事务进行中禁止关闭；失败可直接「复制命令」到终端用 `sudo` 重跑。
+- 执行时附带 `--noconfirm`：确认已经在对话框里做过，包管理器不会在无人值守的 stdin 上等待 `[Y/n]`。
+- 输出窗口流式显示 pacman / apt 原文，事务进行中禁止关闭；失败可直接「复制命令」到终端用 `sudo` 重跑。
 
 ### 4. 卸载后清理残留
 
 删除完成后可选择扫描残留：
 
 - 通用路径模板：`~/.config/<包名>`、`~/.cache/<包名>`、`/etc/<包名>`、`/opt/<包名>`、`/usr/{lib,share}/<包名>` 等；
-- 后端报告的额外残留：pacman 输出中的 `.pacsave` 备份；
-- 删除前先以 `pacman -Qo` 校验归属，仍被其他包使用的路径直接跳过；
+- 后端报告的额外残留：pacman 的 `.pacsave` 备份、dpkg 的 "directory not empty" 目录；
+- 删除前先以 `pacman -Qo` / `dpkg -S` 校验归属，仍被其他包使用的路径直接跳过；
 - 用户目录直接删除，系统目录再次走授权；被删清单可逐项取消。
 
 ### 5. 为日常使用优化过的响应速度
@@ -194,8 +194,8 @@ Qt5 与 GTK3 都缺失时启动器会明确提示该装哪个包，而不是崩�
 | 筛选 | 桌面应用 / 全部包 / 仅显式安装 / 仅依赖 |
 | 勾选 | 点击复选框，或双击整行；`全选` 作用于当前筛选结果 |
 | 详情 | 单击一行查看依赖关系与安装信息 |
-| 右键 | 卸载、强制卸载、打开安装目录、查看包内文件、复制包名、打开 Arch 包页面、导出 CSV |
-| 孤儿包 | 等价于 `pacman -Qtdq` 后批量 `-Rns` |
+| 右键 | 卸载、强制卸载、打开安装目录、查看包内文件、复制包名、打开软件包页面（pacman → archlinux.org，apt → packages.debian.org）、导出 CSV |
+| 孤儿包 | pacman：`pacman -Qtdq` 后批量 `-Rns`；apt：自动安装且无人依赖的包，批量 `remove --autoremove` |
 | 关于 | 版本、运行环境、仓库地址、检查更新 |
 
 卸载选项：

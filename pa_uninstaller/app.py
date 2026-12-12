@@ -69,7 +69,8 @@ def _run_qt(backend):
         QMessageBox.critical(
             None, "找不到包管理器",
             "没有检测到受支持的包管理器。\n"
-            "当前版本只支持 pacman（Arch / CachyOS / Manjaro / EndeavourOS）。")
+            "未找到可用的包管理后端。支持 pacman（Arch / CachyOS / Manjaro / "
+            "EndeavourOS）与 apt + dpkg（Debian / Ubuntu / Mint / Kali / deepin 等）。")
         return 3
 
     app.setApplicationName("PA-uninstaller")

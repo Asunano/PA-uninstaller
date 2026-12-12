@@ -251,6 +251,9 @@ class PacmanBackend(PackageBackend):
     id = "pacman"
     display_name = "pacman"
 
+    def package_page(self, name):
+        return "https://archlinux.org/packages/?q=" + name
+
     def __init__(self):
         self._db_index = None
         self.program = PACMAN

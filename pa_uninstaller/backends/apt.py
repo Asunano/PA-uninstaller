@@ -350,6 +350,9 @@ class AptBackend(PackageBackend):
     display_name = "apt"
     force_program = DPKG
 
+    def package_page(self, name):
+        return "https://packages.debian.org/search?searchon=names&keywords=" + name
+
     def __init__(self):
         self.program = APT_GET
         self._cache = None

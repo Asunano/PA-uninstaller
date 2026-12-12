@@ -59,6 +59,10 @@ class PackageBackend(abc.ABC):
     def package_files(self, name: str) -> list[str]:
         """包安装的文件列表（用于「打开安装目录」「查看包内文件」）。"""
 
+    def package_page(self, name: str):
+        """包的在线主页 URL；后端没有对应页面时返回 None（前端隐藏入口）。"""
+        return None
+
     @abc.abstractmethod
     def owner(self, path: str):
         """路径属于哪个包；没有则返回 None（残留清理前校验用）。"""

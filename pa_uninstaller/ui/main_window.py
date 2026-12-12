@@ -583,7 +583,8 @@ class Uninstaller(QMainWindow):
             menu.addAction(QIcon.fromTheme("folder-open"), "打开安装目录", self.open_install_dir)
             menu.addAction(QIcon.fromTheme("view-list-details"), "查看包内文件…", self.show_package_files)
             menu.addAction(QIcon.fromTheme("edit-copy"), "复制包名", self.copy_package_name)
-            menu.addAction(QIcon.fromTheme("web-browser"), "在浏览器打开软件包页面", self.open_package_page)
+            if self.backend.package_page(names[0]):
+                menu.addAction(QIcon.fromTheme("web-browser"), "在浏览器打开软件包页面", self.open_package_page)
         menu.addSeparator()
         menu.addAction(QIcon.fromTheme("document-save-as"), "导出列表为 CSV…", self.export_csv)
         menu.addAction(QIcon.fromTheme("edit-clear"), "清理孤儿包…", self.clean_orphans)
@@ -627,7 +628,9 @@ class Uninstaller(QMainWindow):
     def open_package_page(self):
         pkg = self._current_package()
         if pkg:
-            QDesktopServices.openUrl(QUrl("https://archlinux.org/packages/?q=" + pkg["name"]))
+            url = self.backend.package_page(pkg["name"])
+            if url:
+                QDesktopServices.openUrl(QUrl(url))
 
     def export_csv(self):
         path, _ = QFileDialog.getSaveFileName(

@@ -435,7 +435,7 @@ class Window(Gtk.ApplicationWindow):
     def show_details(self, pkg):
         esc = html.escape
         dependents = ", ".join(pkg["required_by"])
-        url = "https://archlinux.org/packages/?q=" + pkg["name"]
+        url = self.backend.package_page(pkg["name"])
         parts = [
             "<b><big>%s</big></b> <span foreground='#888888'>%s</span>"
             % (esc(pkg["name"]), esc(pkg["version"])),
@@ -458,7 +458,8 @@ class Window(Gtk.ApplicationWindow):
         if pkg["provides"]:
             parts.append("<span foreground='#888888'>提供：%s</span>"
                          % esc(", ".join(pkg["provides"])[:240]))
-        parts.append("<a href='%s'>在浏览器打开软件包页面</a>" % html.escape(url))
+        if url:
+            parts.append("<a href='%s'>在浏览器打开软件包页面</a>" % html.escape(url))
         self.details.set_markup("\n".join(parts))
 
     def on_activate_link(self, _label, uri):
@@ -599,7 +600,8 @@ class Window(Gtk.ApplicationWindow):
             self._add_menu_item(menu, "打开安装目录", self.open_install_dir)
             self._add_menu_item(menu, "查看包内文件…", self.show_package_files)
             self._add_menu_item(menu, "复制包名", self.copy_package_name)
-            self._add_menu_item(menu, "在浏览器打开软件包页面", self.open_package_page)
+            if self.backend.package_page(names[0]):
+                self._add_menu_item(menu, "在浏览器打开软件包页面", self.open_package_page)
         menu.append(Gtk.SeparatorMenuItem())
         self._add_menu_item(menu, "自适应列宽", self.autofit_all)
         self._add_menu_item(menu, "导出列表为 CSV…", self.export_csv)
@@ -662,7 +664,9 @@ class Window(Gtk.ApplicationWindow):
     def open_package_page(self):
         pkg = self.current_package()
         if pkg:
-            self.open_uri("https://archlinux.org/packages/?q=" + pkg["name"])
+            url = self.backend.package_page(pkg["name"])
+            if url:
+                self.open_uri(url)
 
     def open_uri(self, uri):
         try:
