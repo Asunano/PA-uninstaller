@@ -10,6 +10,7 @@ import threading
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from .. import APP_NAME, APP_VERSION, REPO_URL, RELEASES_URL
