@@ -8,6 +8,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyQt5](https://img.shields.io/badge/UI-PyQt5-41CD52?logo=qt&logoColor=white)](https://pypi.org/project/PyQt5/)
+[![GTK3](https://img.shields.io/badge/UI-GTK3-7FE719?logo=gtk&logoColor=white)](https://www.gtk.org/)
 [![Linux](https://img.shields.io/badge/OS-Linux-FCC624?logo=linux&logoColor=black)](https://www.kernel.org/)
 [![pacman](https://img.shields.io/badge/backend-pacman-1793D1)](https://wiki.archlinux.org/title/pacman)
 [![apt](https://img.shields.io/badge/backend-apt-E95420)](https://wiki.debian.org/Apt)
@@ -51,7 +52,7 @@ PA-uninstaller 只做一件事：**把卸载前需要判断的信息和卸载后
 
 ### 2. 删之前先看清
 
-选中任意一行，详情面板给出：版本、仓库、安装大小、安装时间、**依赖它的包**（红色表示别的软件仍在使用，正常卸载会被 pacman 拒绝）、依赖、提供的虚拟包。
+点击任意一行，底部展开详情面板，内容左右分栏：左栏是版本、描述、仓库、大小、安装方式与时间、软件包主页链接；右栏是**依赖它的包**（红色表示别的软件仍在使用，正常卸载会被拒绝）、依赖、可选依赖与提供的虚拟包。面板右上角 `×` 可收起，高度可拖动并记忆。
 
 列表列：包名、版本、大小、安装日期、类型（显式/依赖）、描述。表头可点击排序。
 
@@ -193,7 +194,7 @@ Qt5 与 GTK3 都缺失时启动器会明确提示该装哪个包，而不是崩�
 | 搜索 | 包名或描述，空格分隔多个关键词；`Ctrl+F` 聚焦 |
 | 筛选 | 桌面应用 / 全部包 / 仅显式安装 / 仅依赖 |
 | 勾选 | 点击复选框，或双击整行；`全选` 作用于当前筛选结果 |
-| 详情 | 单击一行查看依赖关系与安装信息 |
+| 详情 | 点击一行后在底部展开：左栏基础信息，右栏依赖关系；`×` 收起 |
 | 右键 | 卸载、强制卸载、打开安装目录、查看包内文件、复制包名、打开软件包页面（pacman → archlinux.org，apt → packages.debian.org）、导出 CSV |
 | 孤儿包 | pacman：`pacman -Qtdq` 后批量 `-Rns`；apt：自动安装且无人依赖的包，批量 `remove --autoremove` |
 | 关于 | 版本、运行环境、仓库地址、检查更新、**Qt / GTK 界面切换** |
