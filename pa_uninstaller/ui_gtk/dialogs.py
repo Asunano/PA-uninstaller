@@ -15,6 +15,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from .. import APP_NAME, APP_VERSION, REPO_URL, RELEASES_URL
 from ..core import ui_choice
+from .icons import app_icon
 from ..core.format import human_size
 from ..core.fs import path_size
 from ..core.metrics import px
@@ -156,32 +157,48 @@ class CommandDialog(Gtk.Dialog):
 
 
 class AboutDialog(Gtk.Dialog):
+    """关于页：版本、环境、检查更新、仓库地址、Qt/GTK 切换。"""
+
     def __init__(self, backend=None, parent=None, current_ui="gtk"):
         super().__init__(title="关于 %s" % APP_NAME, transient_for=parent, modal=True)
         self.current_ui = current_ui
-        self.set_default_size(px(460), px(320))
         self.release_url = RELEASES_URL
+        self.set_default_size(px(480), px(360))
+        self.set_resizable(False)
+        dialog_icon = app_icon(px(48))
+        if dialog_icon is not None:
+            self.set_icon(dialog_icon)
 
         content = self.get_content_area()
-        content.set_spacing(px(8))
-        content.set_border_width(px(14))
+        content.set_spacing(px(10))
+        content.set_border_width(px(16))
 
+        # 头部：自绘图标 + 名称/版本/后端
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(12))
-        icon = Gtk.Image.new_from_icon_name("edit-delete", Gtk.IconSize.DIALOG)
+        icon = Gtk.Image()
+        pixbuf = app_icon(px(56))
+        if pixbuf is not None:
+            icon.set_from_pixbuf(pixbuf)
+        else:
+            icon.set_from_icon_name("package-x-generic", Gtk.IconSize.DIALOG)
+        icon.set_valign(Gtk.Align.START)
         header.pack_start(icon, False, False, 0)
+
         title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
+        title_box.set_valign(Gtk.Align.START)
         name = Gtk.Label()
         name.set_markup("<b>%s</b> <span foreground='#888888'>v%s</span>"
                         % (APP_NAME, APP_VERSION))
         name.set_xalign(0)
         title_box.pack_start(name, False, False, 0)
-        backend_name = getattr(backend, "display_name", "") if backend else ""
+
         backend_version = ""
         if backend is not None:
             try:
                 backend_version = backend.version()
             except Exception:  # noqa: BLE001
                 backend_version = ""
+        backend_name = getattr(backend, "display_name", "") if backend else ""
         subtitle = "图形化卸载已安装的软件包"
         if backend_version:
             subtitle += " · 后端 %s" % backend_version
@@ -193,6 +210,7 @@ class AboutDialog(Gtk.Dialog):
         header.pack_start(title_box, True, True, 0)
         content.pack_start(header, False, False, 0)
 
+        # 运行环境
         try:
             gtk_version = "%d.%d.%d" % (Gtk.get_major_version(),
                                         Gtk.get_minor_version(),
@@ -210,26 +228,29 @@ class AboutDialog(Gtk.Dialog):
         link.set_xalign(0)
         content.pack_start(link, False, False, 0)
 
-        self.status_label = Gtk.Label(label="")
-        self.status_label.set_xalign(0)
-        self.status_label.set_line_wrap(True)
-        content.pack_start(self.status_label, False, False, 0)
-
+        # 界面切换（紧跟在标签后面，不要被弹簧顶到最右边）
         ui_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         ui_row.pack_start(Gtk.Label(label="界面："), False, False, 0)
         current = Gtk.Label()
         current.set_markup("<b>%s</b>" % ("Qt" if self.current_ui == "qt" else "GTK"))
         ui_row.pack_start(current, False, False, 0)
-        ui_row.pack_start(Gtk.Box(), True, True, 0)
-        for ui, name in (("qt", "Qt"), ("gtk", "GTK")):
+        for ui, label in (("qt", "Qt"), ("gtk", "GTK")):
             if ui == self.current_ui or ui not in ui_choice.available_uis():
                 continue
-            switch = Gtk.Button(label="切换到 %s" % name)
+            switch = Gtk.Button(label="切换到 %s" % label)
             switch.connect("clicked", lambda _b, target=ui: self.switch_ui(target))
             ui_row.pack_start(switch, False, False, 0)
         content.pack_start(ui_row, False, False, 0)
 
-        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
+        self.status_label = Gtk.Label(label="")
+        self.status_label.set_xalign(0)
+        self.status_label.set_line_wrap(True)
+        content.pack_start(self.status_label, False, False, 0)
+
+        content.pack_start(Gtk.Box(), True, True, 0)
+
+        # 底部按钮：与 Qt 版同一行（检查更新 / 下载 / 仓库 …… 关闭）
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         self.update_button = Gtk.Button(label="检查更新")
         self.update_button.connect("clicked", self.check_updates)
         buttons.pack_start(self.update_button, False, False, 0)
@@ -240,23 +261,15 @@ class AboutDialog(Gtk.Dialog):
         repo_button = Gtk.Button(label="打开仓库")
         repo_button.connect("clicked", lambda *_: self._open_url(REPO_URL))
         buttons.pack_start(repo_button, False, False, 0)
-        content.pack_end(buttons, False, False, 0)
+        close_button = Gtk.Button(label="关闭")
+        close_button.connect("clicked", lambda *_: self.destroy())
+        buttons.pack_end(close_button, False, False, 0)
+        content.pack_start(buttons, False, False, 0)
 
-        self.add_button("关闭", Gtk.ResponseType.CLOSE)
+        # 不用 Gtk.Dialog 自带的按钮区，否则“关闭”会单独占一行
+        self.get_action_area().hide()
         self.connect("response", lambda *_: self.destroy())
         self.show_all()
-
-    def switch_ui(self, ui):
-        try:
-            ui_choice.write_config(ui)
-            ui_choice.relaunch(ui)
-        except (OSError, ValueError) as exc:
-            self.status_label.set_text("切换失败：%s" % exc)
-            return
-        application = self.get_transient_for().get_application() if self.get_transient_for() else None
-        self.destroy()
-        if application is not None:
-            application.quit()
 
     def _open_url(self, url):
         try:
@@ -266,6 +279,21 @@ class AboutDialog(Gtk.Dialog):
 
     def _open_release(self, *_):
         self._open_url(self.release_url)
+
+    def switch_ui(self, ui):
+        try:
+            ui_choice.write_config(ui)
+            ui_choice.relaunch(ui)
+        except (OSError, ValueError) as exc:
+            self.status_label.set_text("切换失败：%s" % exc)
+            return
+        application = None
+        parent = self.get_transient_for()
+        if parent is not None:
+            application = parent.get_application()
+        self.destroy()
+        if application is not None:
+            application.quit()
 
     def check_updates(self, *_):
         self.status_label.set_text("正在检查更新…")

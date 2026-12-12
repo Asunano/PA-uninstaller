@@ -30,7 +30,7 @@ from ..core.metrics import pt, px
 from ..core.privilege import elevation, find_terminal, open_in_terminal
 from ..core.tools import RM
 from ..updates import UpdateChecker, is_newer
-from .icons import resolve_icon
+from .icons import app_icon, resolve_icon
 
 class CommandDialog(QDialog):
     """流式显示命令输出。授权框由 polkit 弹出，这里只显示结果、不允许中途关窗。"""
@@ -139,7 +139,7 @@ class AboutDialog(QDialog):
         icon_label = QLabel(self)
         icon = QApplication.windowIcon()
         if icon.isNull():
-            icon = resolve_icon("edit-delete")
+            icon = app_icon()
         icon_label.setPixmap(icon.pixmap(px(56), px(56)))
         header.addWidget(icon_label)
 

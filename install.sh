@@ -70,6 +70,11 @@ if [ -n "$ui_arg" ]; then
     printf '%s\n' "${ui_arg#--ui=}" > "$HOME/.config/pa-uninstaller/ui"
 fi
 
+# 应用图标（菜单/任务栏用）
+icon_dir="$HOME/.local/share/icons/hicolor/256x256/apps"
+mkdir -p "$icon_dir"
+cp -f "$src_dir/pa_uninstaller/assets/app-icon.png" "$icon_dir/pa-uninstaller.png"
+
 # 应用菜单入口（Exec 指向启动器）
 sed "s|^Exec=.*|Exec=$bin_dir/pa-uninstaller|" \
     "$src_dir/pa-uninstaller.desktop" > "$app_dir/pa-uninstaller.desktop"

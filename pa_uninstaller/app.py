@@ -32,7 +32,7 @@ def _run_qt(backend):
 
     from .core import metrics
     from .core.metrics import ui_scale_for_screen
-    from .ui.icons import resolve_icon
+    from .ui.icons import app_icon
     from .ui.main_window import Uninstaller
 
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
@@ -54,7 +54,7 @@ def _run_qt(backend):
     app.setApplicationName("PA-uninstaller")
     app.setApplicationDisplayName("PA-uninstaller")
     app.setDesktopFileName("pa-uninstaller")
-    app.setWindowIcon(resolve_icon("edit-delete"))
+    app.setWindowIcon(app_icon())
     window = Uninstaller(backend)
     window.show()
     app.aboutToQuit.connect(window.shutdown)

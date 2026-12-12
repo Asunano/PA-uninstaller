@@ -26,7 +26,7 @@ from ..core.metrics import pt, px, set_scale, ui_scale_for_screen
 from ..core.privilege import elevation
 from .dialogs import (AboutDialog, CommandDialog, LeftoverDialog, PackageFilesDialog,
                       ask_confirm, manual_fallback)
-from .icons import IconResolver
+from .icons import IconResolver, app_icon
 from .model import (COL_CHECK, COL_DATE, COL_DESC, COL_ICON, COL_KIND, COL_KIND_DIM,
                     COL_NAME, COL_PKG, COL_SIZE, COL_VERSION, MODE_DESKTOP, PackageStore)
 
@@ -98,7 +98,7 @@ class Window(Gtk.ApplicationWindow):
         else:
             self.set_default_size(px(1000), px(650))
         self.set_size_request(min(px(620), px(400)) + px(0), px(400))
-        icon = self.icons.named("edit-delete")
+        icon = app_icon(px(64)) or self.icons.named("edit-delete")
         if icon is not None:
             self.set_icon(icon)
         self._apply_css()

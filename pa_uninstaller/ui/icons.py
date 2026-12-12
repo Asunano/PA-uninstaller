@@ -147,6 +147,19 @@ def icon_file(name: str):
     return path
 
 
+def app_icon_path():
+    """随包分发的应用图标（两个前端共用同一张 PNG）。"""
+    return os.path.abspath(os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "app-icon.png"))
+
+
+def app_icon():
+    path = app_icon_path()
+    if os.path.exists(path):
+        return QIcon(path)
+    return resolve_icon("edit-delete")
+
+
 def resolve_icon(spec: str, fallback: str = "package-x-generic"):
     """图标名/绝对路径 -> QIcon，逐级回退。"""
     if not spec:

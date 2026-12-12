@@ -4,6 +4,7 @@
 """
 
 import hashlib
+import math
 import os
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import subprocess
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, Gtk  # noqa: E402
 
 from ..core.paths import ICON_CACHE_DIR
@@ -22,6 +24,68 @@ PNG_SIZE_DIRS = ("64x64", "48x48", "32x32", "256x256", "128x128", "96x96",
                  "24x24", "22x22", "16x16")
 
 SVG_SIZE_DIRS = ("22", "24", "32", "48", "64", "128", "256", "scalable")
+
+
+def app_icon(size=64):
+    """应用自身图标：蓝底圆角 + 白色包裹 + 红色减号。
+
+    主题里的 `edit-delete` 在浅色主题下经常是白色符号图标，放在白底对话框/标题栏上
+    几乎看不见，所以窗口与「关于」页用这张自绘图，完全不依赖图标主题。
+    """
+    try:
+        from gi.repository import GdkPixbuf
+    except Exception:  # noqa: BLE001
+        GdkPixbuf = None
+
+    asset = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "assets", "app-icon.png")
+    if GdkPixbuf is not None and os.path.exists(asset):
+        try:
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(asset, size, size, True)
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        import cairo
+        from gi.repository import Gdk
+    except Exception:  # noqa: BLE001 - 没有 cairo 就退回主题图标
+        return None
+
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+    ctx = cairo.Context(surface)
+
+    radius = size * 0.22
+    ctx.new_sub_path()
+    ctx.arc(size - radius, radius, radius, -math.pi / 2, 0)
+    ctx.arc(size - radius, size - radius, radius, 0, math.pi / 2)
+    ctx.arc(radius, size - radius, radius, math.pi / 2, math.pi)
+    ctx.arc(radius, radius, radius, math.pi, 3 * math.pi / 2)
+    ctx.close_path()
+    ctx.set_source_rgb(0.13, 0.45, 0.85)
+    ctx.fill()
+
+    left, right = size * 0.24, size * 0.76
+    top, bottom = size * 0.30, size * 0.72
+    lid = size * 0.10
+    ctx.set_source_rgb(1, 1, 1)
+    ctx.rectangle(left, top + lid, right - left, bottom - top - lid)
+    ctx.fill()
+    ctx.set_source_rgb(0.86, 0.91, 0.98)
+    ctx.rectangle(left, top, right - left, lid)
+    ctx.fill()
+    ctx.set_source_rgba(0.13, 0.45, 0.85, 0.85)
+    ctx.rectangle(size * 0.46, top, size * 0.08, bottom - top)
+    ctx.fill()
+
+    cx, cy, r = size * 0.74, size * 0.76, size * 0.17
+    ctx.arc(cx, cy, r, 0, 2 * math.pi)
+    ctx.set_source_rgb(0.85, 0.20, 0.20)
+    ctx.fill()
+    ctx.set_source_rgb(1, 1, 1)
+    ctx.rectangle(cx - r * 0.55, cy - r * 0.12, r * 1.1, r * 0.24)
+    ctx.fill()
+
+    return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
 
 
 def icon_roots():

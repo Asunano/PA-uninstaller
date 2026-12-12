@@ -69,6 +69,8 @@ install -d "$archroot/usr/lib/$name"
 cp -a pa_uninstaller "$archroot/usr/lib/$name/"
 find "$archroot" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 install -Dm644 pa-uninstaller.desktop "$archroot/usr/share/applications/$name.desktop"
+install -Dm644 pa_uninstaller/assets/app-icon.png \
+    "$archroot/usr/share/icons/hicolor/256x256/apps/$name.png"
 install -Dm644 LICENSE "$archroot/usr/share/licenses/$name/LICENSE"
 install -Dm644 README.md "$archroot/usr/share/doc/$name/README.md"
 
@@ -119,6 +121,8 @@ if command -v dpkg-deb >/dev/null 2>&1; then
     cp -a pa_uninstaller "$debroot/usr/lib/$name/"
     find "$debroot" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
     install -Dm644 pa-uninstaller.desktop "$debroot/usr/share/applications/$name.desktop"
+    install -Dm644 pa_uninstaller/assets/app-icon.png \
+        "$debroot/usr/share/icons/hicolor/256x256/apps/$name.png"
     install -Dm644 LICENSE "$debroot/usr/share/doc/$name/copyright"
     install -Dm644 README.md "$debroot/usr/share/doc/$name/README.md"
     install -d "$debroot/DEBIAN"
