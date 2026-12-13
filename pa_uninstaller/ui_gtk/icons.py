@@ -6,6 +6,7 @@
 import hashlib
 import math
 import os
+import pkgutil
 import shutil
 import subprocess
 
@@ -44,6 +45,22 @@ def app_icon(size=64):
             return GdkPixbuf.Pixbuf.new_from_file_at_scale(asset, size, size, True)
         except Exception:  # noqa: BLE001
             pass
+
+    if GdkPixbuf is not None:
+        try:
+            data = pkgutil.get_data("pa_uninstaller", "assets/app-icon.png")
+        except (OSError, ImportError):
+            data = None
+        if data:
+            try:
+                loader = GdkPixbuf.PixbufLoader()
+                loader.write(data)
+                loader.close()
+                pb = loader.get_pixbuf()
+                if pb is not None:
+                    return pb.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+            except Exception:  # noqa: BLE001
+                pass
 
     try:
         import cairo

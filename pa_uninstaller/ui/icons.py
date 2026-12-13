@@ -2,10 +2,11 @@
 
 import hashlib
 import os
+import pkgutil
 import shutil
 import subprocess
 
-from PyQt5.QtGui import QIcon
+from PyQt5.QtGui import QIcon, QPixmap
 
 from ..core.paths import ICON_CACHE_DIR
 
@@ -157,7 +158,20 @@ def app_icon():
     path = app_icon_path()
     if os.path.exists(path):
         return QIcon(path)
+    # zipapp 里没有真实文件路径：直接从包内读 PNG 字节
+    data = asset_bytes()
+    if data:
+        pixmap = QPixmap()
+        if pixmap.loadFromData(data, "PNG"):
+            return QIcon(pixmap)
     return resolve_icon("edit-delete")
+
+
+def asset_bytes():
+    try:
+        return pkgutil.get_data("pa_uninstaller", "assets/app-icon.png")
+    except (OSError, ImportError):
+        return None
 
 
 def resolve_icon(spec: str, fallback: str = "package-x-generic"):
