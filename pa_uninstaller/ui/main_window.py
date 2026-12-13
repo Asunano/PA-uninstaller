@@ -448,14 +448,13 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 详情
 
-    ANIM_MS = 220
+    ANIM_MS = 200
 
     def _animate_sizes(self, start, end, on_done=None):
-        """QTimer 逐帧补间 QSplitter 尺寸（不用 QVariantAnimation，见下方说明）。
+        """QTimer 逐帧补间 QSplitter 尺寸。
 
-        smooth 的几个关键点：
-        * PreciseTimer：默认粗定时器会把 16ms 合并成 30ms 以上，看着就卡；
-        * 8ms 步长：动作分摊得更细，视觉上是滑动而不是跳格。
+        不用 QVariantAnimation / QPropertyAnimation：这套 PyQt5 + Qt5 组合下它们
+        会在事件分发里触发 Qt 断言直接 abort。定时器 + PreciseTimer 实测稳定。
         """
         if self._split_timer is not None:
             self._split_timer.stop()
@@ -494,8 +493,7 @@ class Uninstaller(QMainWindow):
             return
         height = self._details_target_height()
         total = max(self.splitter.height(), px(500))
-        # 先以 0 高度显示：详情内容的首次布局/绘制会吃一帧，把它放在动画之前，
-        # 动画本身就不会有起始卡顿。
+        # 先以 0 高度显示一次，让详情的首次布局/绘制发生在动画之前
         self.splitter.setSizes([total, 0])
         self.details_panel.setVisible(True)
         QTimer.singleShot(
@@ -520,9 +518,10 @@ class Uninstaller(QMainWindow):
         def finish():
             self.details_panel.setVisible(False)
 
-        if animate and self.details_panel.isVisible():
+        if animate and self.details_panel.isVisible() and current > 0:
             self._animate_sizes([total - current, current], [total, 0], finish)
         else:
+            self.splitter.setSizes([total, 0])
             finish()
         if clear:
             self.table.clearSelection()
@@ -578,8 +577,8 @@ class Uninstaller(QMainWindow):
             deps.append("<div style='color:#888'>提供：%s</div>"
                         % esc(", ".join(pkg["provides"])[:300]))
         self.details_deps.setHtml("".join(deps))
-        # 面板展开后列表可视区变小：把选中行滚进可视范围，并恢复焦点/高亮
-        QTimer.singleShot(self.ANIM_MS + 20, self._keep_selection_visible)
+        # 面板展开后列表可视区变小：等这一轮布局完成，再把选中行滚进可视范围
+        QTimer.singleShot(0, self._keep_selection_visible)
 
     def show_placeholder(self):
         self.details.setHtml("<div style='color:#888'>点一行查看详情；双击整行勾选。</div>")
