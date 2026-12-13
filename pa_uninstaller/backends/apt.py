@@ -18,7 +18,8 @@ import subprocess
 from ..core.format import human_size
 from ..core.paths import APT_CACHE_FILE, APT_CACHE_VERSION, CACHE_HOME
 from ..core.tools import _tool
-from .base import PackageBackend, RemoveOption, normalize_package
+from .base import (PackageBackend, RemoveOption, apply_display_names,
+                   normalize_package, pick_display_name, select_display_name)
 
 APT_GET = _tool("apt-get", "/usr/bin/apt-get")
 DPKG = _tool("dpkg", "/usr/bin/dpkg")
@@ -268,11 +269,11 @@ def _is_desktop_app(info: dict) -> bool:
     return True
 
 
-def scan_info_dir() -> tuple[dict, set, dict]:
-    """扫 /var/lib/dpkg/info/*.list：返回 (包名->图标名, 桌面应用集合, 图标文件索引)。"""
-    icons, desktop, index = {}, set(), {}
-    list_paths = _list_paths()
-    for name, path in list_paths.items():
+def scan_info_dir():
+    """扫 /var/lib/dpkg/info/*.list：返回 (图标, 桌面应用集合, 图标索引, 显示名)。"""
+    icons, desktop, index, names = {}, set(), {}, {}
+    desktops = {}
+    for name, path in _list_paths().items():
         try:
             fh = open(path, encoding="utf-8", errors="ignore")
         except OSError:
@@ -284,16 +285,25 @@ def scan_info_dir() -> tuple[dict, set, dict]:
                     continue
                 if line.startswith("usr/share/applications/") and line.endswith(".desktop"):
                     info = _desktop_entry_info("/" + line)
-                    if _is_desktop_app(info):
-                        desktop.add(name)
-                        if name not in icons and info.get("Icon"):
-                            icons[name] = info["Icon"]
-                    elif name not in icons and info.get("Icon"):
-                        icons[name] = info["Icon"]
+                    base = os.path.basename(line)[: -len(".desktop")]
+                    desktops.setdefault(name, []).append((base, info))
                 elif line.endswith(ICON_EXTS) and any(hint in line for hint in ICON_DIR_HINTS):
                     base = os.path.basename(line)
                     index.setdefault(os.path.splitext(base)[0], "/" + line)
-    return icons, desktop, index
+
+    for name, entries in desktops.items():
+        apps = [(base, info) for base, info in entries if _is_desktop_app(info)]
+        chosen = apps or entries
+        for _base, info in chosen:
+            if info.get("Icon"):
+                icons[name] = info["Icon"]
+                break
+        if apps:
+            desktop.add(name)
+            display = select_display_name(name, apps)
+            if display and display != name:
+                names[name] = display
+    return icons, desktop, index, names
 
 
 def db_fingerprint():
@@ -325,16 +335,18 @@ def read_db_cache(fingerprint):
     if cached.get("version") != APT_CACHE_VERSION or cached.get("fp") != fingerprint:
         return None
     return {"packages": cached["packages"], "icons": cached["icons"],
-            "desktop": set(cached["desktop"]), "index": cached.get("index", {})}
+            "desktop": set(cached["desktop"]), "index": cached.get("index", {}),
+            "names": cached.get("names", {})}
 
 
-def write_db_cache(fingerprint, packages, icons, desktop, index):
+def write_db_cache(fingerprint, packages, icons, desktop, index, names=None):
     try:
         os.makedirs(CACHE_HOME, exist_ok=True)
         tmp = APT_CACHE_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"version": APT_CACHE_VERSION, "fp": fingerprint, "packages": packages,
-                       "icons": icons, "desktop": sorted(desktop), "index": index}, fh)
+                       "icons": icons, "desktop": sorted(desktop), "index": index,
+                       "names": names or {}}, fh)
         os.replace(tmp, APT_CACHE_FILE)
     except OSError:
         pass
@@ -378,13 +390,19 @@ class AptBackend(PackageBackend):
         fingerprint = db_fingerprint()
         cached = read_db_cache(fingerprint)
         if cached and cached.get("packages"):
+            apply_display_names(cached["packages"], cached.get("names", {}))
+            for pkg in cached["packages"]:
+                normalize_package(pkg)
             self._cache = cached
             return cached
 
         packages = load_packages()
-        icons, desktop, index = scan_info_dir()
-        payload = {"packages": packages, "icons": icons, "desktop": desktop, "index": index}
-        write_db_cache(fingerprint, packages, icons, desktop, index)
+        icons, desktop, index, names = scan_info_dir()
+        apply_display_names(packages, names)
+        packages = [normalize_package(pkg) for pkg in packages]
+        payload = {"packages": packages, "icons": icons, "desktop": desktop,
+                   "index": index, "names": names}
+        write_db_cache(fingerprint, packages, icons, desktop, index, names)
         self._cache = payload
         return payload
 

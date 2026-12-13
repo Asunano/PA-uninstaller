@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import abc
+import os
 from dataclasses import dataclass
 
 from ..core.format import human_size
@@ -100,8 +101,86 @@ class PackageBackend(abc.ABC):
         return []
 
 
+def locale_name_keys() -> list:
+    """当前语言环境对应的 Name[...] 键，按优先级排序。"""
+    keys = []
+    for var in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        for part in (os.environ.get(var) or "").split(":"):
+            part = part.split(".")[0].split("@")[0].strip()
+            if not part or part in ("C", "POSIX"):
+                continue
+            if "_" in part:
+                keys.append("Name[%s]" % part)
+            keys.append("Name[%s]" % part.split("_")[0])
+    keys.extend(("Name[zh_CN]", "Name[zh]", "Name"))
+    seen, ordered = set(), []
+    for key in keys:
+        if key not in seen:
+            seen.add(key)
+            ordered.append(key)
+    return ordered
+
+
+def pick_display_name(info: dict) -> str:
+    """从 .desktop 的 [Desktop Entry] 里挑一个人类可读名字（本地化优先）。"""
+    for key in locale_name_keys():
+        value = (info.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+APP_SUFFIXES = ("-bin", "-git", "-stable", "-beta", "-appimage", "-electron", "-desktop")
+
+
+def select_display_name(package: str, entries) -> str:
+    """entries 是 [(desktop 文件名去后缀, info)]；返回该包的主显示名，拿不准就返回空串。
+
+    一个包常带多个 .desktop（例如 WPS 的文字/表格/演示），盲取第一个会出现
+    “WPS PDF” 这种误导性名字，所以只在能确认主入口时才采用。
+    """
+    if not entries:
+        return ""
+
+    def name_of(info):
+        return pick_display_name(info) or (info.get("Name") or "").strip()
+
+    for base, info in entries:
+        if base == package:
+            return name_of(info)
+
+    stripped = package
+    for suffix in APP_SUFFIXES:
+        if stripped.endswith(suffix):
+            stripped = stripped[: -len(suffix)]
+            break
+    for base, info in entries:
+        if base == stripped:
+            return name_of(info)
+
+    if len(entries) == 1:
+        return name_of(entries[0][1])
+    return ""
+
+
+def apply_display_names(packages, names):
+    """把 .desktop 里的显示名写进包字典；没有则留空（UI 回退到包名）。"""
+    if not names:
+        return packages
+    for pkg in packages:
+        display = names.get(pkg.get("name", ""))
+        if display:
+            pkg["display_name"] = display
+    return packages
+
+
+def display_name_of(pkg: dict) -> str:
+    return pkg.get("display_name") or pkg.get("name", "")
+
+
 def normalize_package(pkg: dict) -> dict:
     """补齐 UI 需要的派生字段；后端只要提供基础字段即可。"""
+    pkg.setdefault("display_name", pkg.get("name", ""))
     pkg.setdefault("repo", "")
     pkg.setdefault("install_date", "")
     pkg.setdefault("explicit", False)
@@ -112,7 +191,13 @@ def normalize_package(pkg: dict) -> dict:
     pkg.setdefault("size", 0)
     pkg.setdefault("desc", "")
     if "search_text" not in pkg:
-        pkg["search_text"] = (pkg.get("name", "") + " " + pkg["desc"]).lower()
+        parts, seen = [], set()
+        for part in (pkg.get("name", ""), display_name_of(pkg), pkg["desc"]):
+            part = (part or "").strip()
+            if part and part not in seen:
+                seen.add(part)
+                parts.append(part)
+        pkg["search_text"] = " ".join(parts).lower()
     if "size_text" not in pkg:
         pkg["size_text"] = human_size(pkg["size"])
     if "date_short" not in pkg:
@@ -120,7 +205,7 @@ def normalize_package(pkg: dict) -> dict:
     if "kind_text" not in pkg:
         pkg["kind_text"] = "显式" if pkg["explicit"] else "依赖"
     if "sort_keys" not in pkg:
-        pkg["sort_keys"] = (pkg.get("name", "").lower(), pkg.get("version", ""),
+        pkg["sort_keys"] = (display_name_of(pkg).lower(), pkg.get("version", ""),
                             pkg["size"], pkg["install_date"], pkg["explicit"],
                             pkg["desc"].lower())
     return pkg

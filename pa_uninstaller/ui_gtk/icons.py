@@ -16,6 +16,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, Gtk  # noqa: E402
 
+from ..core.glyphs import glyph_png
 from ..core.paths import ICON_CACHE_DIR
 
 ICON_CATEGORIES = ("apps", "actions", "categories", "devices", "places", "status",
@@ -103,6 +104,43 @@ def app_icon(size=64):
     ctx.fill()
 
     return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
+
+
+TABLER_REFRESH = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
+    'fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-refresh">'
+    '<path stroke="none" d="M0 0h24v24H0z" fill="none" />'
+    '<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" />'
+    '<path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" /></svg>'
+)
+
+
+def svg_glyph(markup, size=16, suffix="glyph"):
+    """把一段 SVG（{color} 占位会替换成当前前景色）光栅化并加载为 pixbuf。"""
+    try:
+        os.makedirs(ICON_CACHE_DIR, exist_ok=True)
+        digest = hashlib.md5(markup.encode("utf-8")).hexdigest()[:10]
+        svg_path = os.path.join(ICON_CACHE_DIR, "%s-%s.svg" % (digest, suffix))
+        with open(svg_path, "w", encoding="utf-8") as fh:
+            fh.write(markup)
+        png = _rasterize(svg_path, size)
+        if not png:
+            return None
+        return GdkPixbuf.Pixbuf.new_from_file_at_scale(png, size, size, True)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def tabler_refresh(size=16, color=(0.2, 0.2, 0.2)):
+    """工具栏刷新图标：与 Qt 版共用 core.glyphs 里的 Tabler 图形。"""
+    path = glyph_png("refresh", size, color)
+    if path:
+        try:
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size, size, True)
+        except Exception:  # noqa: BLE001
+            pass
+    return glyph_icon("refresh", size, color)
 
 
 def glyph_icon(kind, size=16, color=(0.2, 0.2, 0.2)):

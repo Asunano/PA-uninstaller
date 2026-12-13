@@ -3,7 +3,9 @@
 from PyQt5.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt
 from PyQt5.QtGui import QColor
 
-HEADERS = ["包名", "版本", "大小", "安装日期", "类型", "描述"]
+from ..backends.base import display_name_of
+
+HEADERS = ["名称", "版本", "大小", "安装日期", "类型", "描述"]
 
 
 COL_NAME, COL_VERSION, COL_SIZE, COL_DATE, COL_KIND, COL_DESC = range(6)
@@ -79,7 +81,7 @@ class PackageModel(QAbstractTableModel):
 
         if role == Qt.DisplayRole:
             if column == COL_NAME:
-                return pkg["name"]
+                return display_name_of(pkg)
             if column == COL_VERSION:
                 return pkg["version"]
             if column == COL_SIZE:
@@ -97,6 +99,9 @@ class PackageModel(QAbstractTableModel):
             return self.icon_provider(pkg["name"])
 
         if role == Qt.ToolTipRole:
+            if column == COL_NAME:
+                display = display_name_of(pkg)
+                return pkg["name"] if display == pkg["name"] else "%s\n包名：%s" % (display, pkg["name"])
             if column == COL_VERSION:
                 return pkg["version"]
             if column == COL_KIND:

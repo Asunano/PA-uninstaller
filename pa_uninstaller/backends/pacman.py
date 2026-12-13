@@ -9,7 +9,8 @@ import subprocess
 from ..core.format import format_date, human_size, parse_size, split_names
 from ..core.paths import CACHE_HOME, DB_CACHE_FILE, DB_CACHE_VERSION
 from ..core.tools import _tool
-from .base import PackageBackend, RemoveOption, normalize_package
+from .base import (PackageBackend, RemoveOption, apply_display_names,
+                   normalize_package, pick_display_name, select_display_name)
 
 PACMAN = _tool("pacman", "/usr/bin/pacman")
 LOCAL_DB = "/var/lib/pacman/local"
@@ -168,39 +169,45 @@ def read_db_cache(fingerprint):
         "icons": cached["icons"],
         "desktop": set(cached["desktop"]),
         "index": cached.get("index", {}),
+        "names": cached.get("names", {}),
     }
 
 
-def write_db_cache(fingerprint, packages, icons, desktop, index):
+def write_db_cache(fingerprint, packages, icons, desktop, index, names=None):
     try:
         os.makedirs(CACHE_HOME, exist_ok=True)
         tmp = DB_CACHE_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"version": DB_CACHE_VERSION, "fp": fingerprint, "packages": packages,
-                       "icons": icons, "desktop": sorted(desktop), "index": index}, fh)
+                       "icons": icons, "desktop": sorted(desktop), "index": index,
+                       "names": names or {}}, fh)
         os.replace(tmp, DB_CACHE_FILE)
     except OSError:
         pass
 
 
 def scan_local_db():
-    """扫 pacman 本地库（带缓存）：返回 (包名->图标, 桌面应用集合, 图标文件索引)。"""
+    """扫 pacman 本地库（带缓存）：返回 (图标, 桌面应用集合, 图标索引, 显示名)。"""
     entries = _db_entries()
     if not entries:
-        return {}, set(), {}
+        return {}, set(), {}, {}
     fingerprint = _db_fingerprint(entries)
     cached = read_db_cache(fingerprint)
     if cached is not None:
-        return cached["icons"], cached["desktop"], cached["index"]
-    icons, desktop, index = _scan_local_db_uncached(entries)
-    write_db_cache(fingerprint, [], icons, desktop, index)
-    return icons, desktop, index
+        return cached["icons"], cached["desktop"], cached["index"], cached.get("names", {})
+    icons, desktop, index, names = _scan_local_db_uncached(entries)
+    write_db_cache(fingerprint, [], icons, desktop, index, names)
+    return icons, desktop, index, names
 
 
 def _scan_local_db_uncached(entries):
+    """扫描本地库里的 /files：收集桌面入口、图标与图标文件索引。"""
     icons = {}
     desktop = set()
     index = {}
+    names = {}
+    desktops = {}
+
     for entry in entries:
         entry_path = os.path.join(LOCAL_DB, entry)
         if not os.path.isdir(entry_path):
@@ -216,18 +223,27 @@ def _scan_local_db_uncached(entries):
                         break
                     if line.startswith("usr/share/applications/") and line.endswith(".desktop"):
                         info = _desktop_entry_info("/" + line)
-                        if _is_desktop_app(info):
-                            desktop.add(name)
-                            if name not in icons and info.get("Icon"):
-                                icons[name] = info["Icon"]
-                        elif name not in icons and info.get("Icon"):
-                            icons[name] = info["Icon"]      # “全部包”里也有图标可看
+                        base = os.path.basename(line)[: -len(".desktop")]
+                        desktops.setdefault(name, []).append((base, info))
                     elif line.endswith(ICON_EXTS) and any(hint in line for hint in ICON_DIR_HINTS):
                         base = os.path.basename(line)
                         index.setdefault(os.path.splitext(base)[0], "/" + line)
         except OSError:
             continue
-    return icons, desktop, index
+
+    for name, entries in desktops.items():
+        apps = [(base, info) for base, info in entries if _is_desktop_app(info)]
+        chosen = apps or entries
+        for _base, info in chosen:
+            if info.get("Icon"):
+                icons[name] = info["Icon"]
+                break
+        if apps:
+            desktop.add(name)
+            display = select_display_name(name, apps)
+            if display and display != name:
+                names[name] = display
+    return icons, desktop, index, names
 
 
 def scan_package_icons():
@@ -278,15 +294,19 @@ class PacmanBackend(PackageBackend):
         fingerprint = _db_fingerprint(entries) if entries else [0, 0]
         cached = read_db_cache(fingerprint) if entries else None
         if cached and cached.get("packages"):
+            apply_display_names(cached["packages"], cached.get("names", {}))
             for pkg in cached["packages"]:
                 normalize_package(pkg)
             return cached
 
-        packages = [normalize_package(pkg) for pkg in load_packages()]
-        icons, desktop, index = _scan_local_db_uncached(entries)
-        payload = {"packages": packages, "icons": icons, "desktop": desktop, "index": index}
+        packages = load_packages()
+        icons, desktop, index, names = _scan_local_db_uncached(entries)
+        apply_display_names(packages, names)
+        packages = [normalize_package(pkg) for pkg in packages]
+        payload = {"packages": packages, "icons": icons, "desktop": desktop,
+                   "index": index, "names": names}
         if entries:
-            write_db_cache(fingerprint, packages, icons, desktop, index)
+            write_db_cache(fingerprint, packages, icons, desktop, index, names)
         return payload
 
     def package_files(self, name):

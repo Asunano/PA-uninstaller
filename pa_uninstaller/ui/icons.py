@@ -8,6 +8,7 @@ import subprocess
 
 from PyQt5.QtGui import QIcon, QPixmap
 
+from ..core.glyphs import glyph_png
 from ..core.paths import ICON_CACHE_DIR
 
 def _read_ini_value(path, section, key):
@@ -152,6 +153,18 @@ def app_icon_path():
     """随包分发的应用图标（两个前端共用同一张 PNG）。"""
     return os.path.abspath(os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "app-icon.png"))
+
+
+def glyph_icon(kind, size=16):
+    """工具栏图标：按当前调色板前景色渲染，浅色/深色主题都清晰。"""
+    from PyQt5.QtGui import QPalette
+    from PyQt5.QtWidgets import QApplication
+
+    color = QApplication.palette().color(QPalette.WindowText)
+    path = glyph_png(kind, size, (color.redF(), color.greenF(), color.blueF()))
+    if path and os.path.exists(path):
+        return QIcon(path)
+    return QIcon()
 
 
 def app_icon():

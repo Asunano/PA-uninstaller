@@ -47,7 +47,7 @@ class PacmanArgvTests(unittest.TestCase):
 class NormalizeTests(unittest.TestCase):
     def test_fills_derived_fields(self):
         pkg = normalize_package({"name": "foo", "version": "1.0", "size": 2048})
-        self.assertEqual(pkg["search_text"], "foo ")
+        self.assertEqual(pkg["search_text"], "foo")
         self.assertEqual(pkg["size_text"], "2.0 KiB")
         self.assertEqual(pkg["date_short"], "—")
         self.assertEqual(pkg["kind_text"], "依赖")
@@ -71,3 +71,51 @@ class InterfaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DisplayNameTests(unittest.TestCase):
+    """从 .desktop 里挑显示名：本地化优先，多入口时不要乱猜。"""
+
+    def test_prefers_localized_name(self):
+        from pa_uninstaller.backends.base import pick_display_name
+
+        info = {"Name": "wechat", "Name[zh_CN]": "微信"}
+        self.assertEqual(pick_display_name(info), "微信")
+
+    def test_falls_back_to_plain_name(self):
+        from pa_uninstaller.backends.base import pick_display_name
+
+        self.assertEqual(pick_display_name({"Name": "Firefox"}), "Firefox")
+        self.assertEqual(pick_display_name({}), "")
+
+    def test_single_entry_used(self):
+        from pa_uninstaller.backends.base import select_display_name
+
+        entries = [("wechat", {"Name": "wechat", "Name[zh_CN]": "微信"})]
+        self.assertEqual(select_display_name("wechat-bin", entries), "微信")
+
+    def test_exact_match_wins(self):
+        from pa_uninstaller.backends.base import select_display_name
+
+        entries = [
+            ("wechat", {"Name": "wechat"}),
+            ("wechat-desktop", {"Name": "微信"}),
+        ]
+        self.assertEqual(select_display_name("wechat-desktop", entries), "微信")
+
+    def test_ambiguous_package_stays_unrenamed(self):
+        from pa_uninstaller.backends.base import select_display_name
+
+        entries = [
+            ("wps-office-wps", {"Name": "WPS Writer"}),
+            ("wps-office-pdf", {"Name": "WPS PDF"}),
+            ("wps-office-prometheus", {"Name": "WPS Office"}),
+        ]
+        self.assertEqual(select_display_name("wps-office-cn", entries), "")
+
+    def test_normalize_uses_display_name_for_sort(self):
+        from pa_uninstaller.backends.base import normalize_package
+
+        pkg = normalize_package({"name": "wechat-bin", "display_name": "微信", "size": 0})
+        self.assertEqual(pkg["sort_keys"][0], "微信")
+        self.assertIn("微信", pkg["search_text"])

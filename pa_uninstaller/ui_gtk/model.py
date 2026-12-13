@@ -9,7 +9,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf, GObject, Gtk  # noqa: E402
 
-HEADERS = ["包名", "版本", "大小", "安装日期", "类型", "描述"]
+from ..backends.base import display_name_of
+
+HEADERS = ["名称", "版本", "大小", "安装日期", "类型", "描述"]
 
 MODE_DESKTOP, MODE_ALL, MODE_EXPLICIT, MODE_DEP = range(4)
 
@@ -61,7 +63,7 @@ class PackageStore:
             self.store.append([
                 pkg["name"] in self.checked,
                 self.icons.generic,          # 先全给通用图标，真实图标由主线程分批换上
-                pkg["name"], pkg["version"], pkg["size_text"], pkg["date_short"],
+                display_name_of(pkg), pkg["version"], pkg["size_text"], pkg["date_short"],
                 pkg["kind_text"], not pkg["explicit"], pkg["desc"], pkg,
             ])
 
@@ -78,7 +80,7 @@ class PackageStore:
 
     def refresh_check_column(self):
         for row in self.store:
-            row[COL_CHECK] = row[COL_NAME] in self.checked
+            row[COL_CHECK] = row[COL_PKG]["name"] in self.checked
 
     # ------------------------------------------------------------------ 过滤
 
@@ -122,14 +124,14 @@ class PackageStore:
         return [row[COL_PKG] for row in self.filter]
 
     def visible_names(self):
-        return [row[COL_NAME] for row in self.filter]
+        return [row[COL_PKG]["name"] for row in self.filter]
 
     def visible_count(self):
         return sum(1 for _row in self.filter)
 
     def visible_checked_count(self):
         checked = self.checked
-        return sum(1 for row in self.filter if row[COL_NAME] in checked)
+        return sum(1 for row in self.filter if row[COL_PKG]["name"] in checked)
 
     def toggle(self, name):
         if name in self.checked:
@@ -147,12 +149,13 @@ class PackageStore:
 
     def _sync_name(self, name):
         for row in self.store:
-            if row[COL_NAME] == name:
+            if row[COL_PKG]["name"] == name:
                 row[COL_CHECK] = name in self.checked
                 return
 
     def set_all(self, checked, only_visible=True):
-        names = self.visible_names() if only_visible else [row[COL_NAME] for row in self.store]
+        names = (self.visible_names() if only_visible
+                 else [row[COL_PKG]["name"] for row in self.store])
         if checked:
             self.checked.update(names)
         else:

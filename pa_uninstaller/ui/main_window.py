@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
 
 from ..backends import detect_backend
 from ..core.format import human_size
+from ..backends.base import display_name_of
 from ..core.fs import path_size
 from ..core.leftovers import HOME_LEFTOVERS, SYSTEM_LEFTOVERS
 from ..core.metrics import pt, px
@@ -39,7 +40,8 @@ from ..core.privilege import elevation, find_terminal, open_in_terminal
 from ..core.workers import IconWarmup, PackageLoader
 from .dialogs import AboutDialog, CommandDialog, LeftoverDialog, PackageFilesDialog
 from . import icons
-from .icons import SVG_SIZE_DIRS, _rasterize, _search_icon, icon_file, resolve_icon
+from .icons import (SVG_SIZE_DIRS, _rasterize, _search_icon, glyph_icon,
+                    icon_file, resolve_icon)
 from .models import (
     COL_DATE,
     COL_DESC,
@@ -103,13 +105,13 @@ class Uninstaller(QMainWindow):
         self.mode.currentIndexChanged.connect(self.apply_filter)
         bar.addWidget(self.mode)
 
-        self.btn_refresh = QPushButton(QIcon.fromTheme("view-refresh"), "刷新", self)
+        self.btn_refresh = QPushButton(glyph_icon("refresh", px(18)), "刷新", self)
         self.btn_refresh.setFixedHeight(px(32))
         self.btn_refresh.setMinimumWidth(px(76))
         self.btn_refresh.clicked.connect(self.reload)
         bar.addWidget(self.btn_refresh)
 
-        self.btn_about = QPushButton(QIcon.fromTheme("help-about"), "关于", self)
+        self.btn_about = QPushButton(glyph_icon("info", px(18)), "关于", self)
         self.btn_about.setFixedHeight(px(32))
         self.btn_about.setMinimumWidth(px(76))
         self.btn_about.clicked.connect(self.show_about)
@@ -185,7 +187,11 @@ class Uninstaller(QMainWindow):
         details_header.addWidget(details_title)
         details_header.addStretch(1)
         self.btn_close_details = QToolButton(self)
-        self.btn_close_details.setText("×")
+        close_icon = glyph_icon("close", px(14))
+        if not close_icon.isNull():
+            self.btn_close_details.setIcon(close_icon)
+        else:
+            self.btn_close_details.setText("×")
         self.btn_close_details.setToolTip("关闭详情")
         self.btn_close_details.setAutoRaise(True)
         self.btn_close_details.clicked.connect(lambda: self.hide_details())
@@ -475,7 +481,9 @@ class Uninstaller(QMainWindow):
             esc(pkg["install_date"]) or "—") if value)
         basic = [
             "<b style='font-size:14px'>%s</b> <span style='color:#888'>%s</span>"
-            % (esc(pkg["name"]), esc(pkg["version"])),
+            % (esc(display_name_of(pkg)), esc(pkg["version"])),
+            "%s" % ("<div style='color:#888'>包名：%s</div>" % esc(pkg["name"])
+                    if display_name_of(pkg) != pkg["name"] else ""),
             "<div style='margin:2px 0 4px 0'>%s</div>" % (esc(pkg["desc"]) or "（无描述）"),
             "<div style='color:#888'>%s</div>" % meta,
         ]
@@ -544,7 +552,7 @@ class Uninstaller(QMainWindow):
 
     def _column_text(self, pkg, column):
         return {
-            COL_NAME: pkg["name"], COL_VERSION: pkg["version"], COL_SIZE: pkg["size_text"],
+            COL_NAME: display_name_of(pkg), COL_VERSION: pkg["version"], COL_SIZE: pkg["size_text"],
             COL_DATE: pkg["date_short"], COL_KIND: pkg["kind_text"], COL_DESC: pkg["desc"],
         }.get(column, "")
 

@@ -19,6 +19,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from ..backends import detect_backend
+from ..backends.base import display_name_of
 from ..core.format import human_size
 from ..core.fs import path_size
 from ..core.leftovers import HOME_LEFTOVERS, SYSTEM_LEFTOVERS
@@ -26,7 +27,8 @@ from ..core.metrics import pt, px, set_scale, ui_scale_for_screen
 from ..core.privilege import elevation
 from .dialogs import (AboutDialog, CommandDialog, LeftoverDialog, PackageFilesDialog,
                       ask_confirm, manual_fallback)
-from .icons import IconResolver, app_icon, glyph_icon
+from .icons import IconResolver, app_icon, glyph_icon, tabler_refresh
+from .renderers import CheckRenderer
 from .model import (COL_CHECK, COL_DATE, COL_DESC, COL_ICON, COL_KIND, COL_KIND_DIM,
                     COL_NAME, COL_PKG, COL_SIZE, COL_VERSION, MODE_DESKTOP, PackageStore)
 
@@ -156,7 +158,7 @@ class Window(Gtk.ApplicationWindow):
         details_header.pack_start(Gtk.Box(), True, True, 0)
         self.details_close = Gtk.Button()
         self.details_close.set_relief(Gtk.ReliefStyle.NONE)
-        close_pixbuf = glyph_icon("close", px(16), self._fg_color())
+        close_pixbuf = self._tool_icon("close")
         if close_pixbuf is not None:
             self.details_close.set_image(Gtk.Image.new_from_pixbuf(close_pixbuf))
             self.details_close.set_always_show_image(True)
@@ -281,11 +283,18 @@ class Window(Gtk.ApplicationWindow):
         rgba = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
         return (rgba.red, rgba.green, rgba.blue)
 
+    def _tool_icon(self, kind, size=None):
+        size = size or px(18)
+        color = self._fg_color()
+        if kind == "refresh":
+            return tabler_refresh(size, color)
+        return glyph_icon(kind, size, color)
+
     def _tool_button(self, kind, label, tooltip, callback):
         """带图标+文字的按钮；图标按主题前景色现画，不会出现白色图标看不清。"""
         button = Gtk.Button()
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
-        pixbuf = glyph_icon(kind, px(16), self._fg_color())
+        pixbuf = self._tool_icon(kind)
         if pixbuf is not None:
             box.pack_start(Gtk.Image.new_from_pixbuf(pixbuf), False, False, 0)
         box.pack_start(Gtk.Label(label=label), False, False, 0)
@@ -341,16 +350,15 @@ class Window(Gtk.ApplicationWindow):
 
     def _build_columns(self):
         # 勾选 + 图标 + 包名，三个渲染器塞在同一列
-        toggle = Gtk.CellRendererToggle()
+        toggle = CheckRenderer(size=px(16))
         toggle.set_property("activatable", True)
-        toggle.set_property("xpad", px(4))
         toggle.connect("toggled", self.on_toggle)
         pixbuf = Gtk.CellRendererPixbuf()
         pixbuf.set_property("xpad", px(3))
         text = Gtk.CellRendererText()
         text.set_property("ellipsize", Pango.EllipsizeMode.END)
         text.set_property("height", px(28))          # 行高对齐 Qt 版（+主题内边距≈36px）
-        column = Gtk.TreeViewColumn("包名")
+        column = Gtk.TreeViewColumn("名称")
         column.pack_start(toggle, False)
         column.pack_start(pixbuf, False)
         column.pack_start(text, True)
@@ -548,9 +556,14 @@ class Window(Gtk.ApplicationWindow):
             esc(pkg["repo"]) or "—", human_size(pkg["size"]),
             "显式安装" if pkg["explicit"] else "作为依赖安装",
             esc(pkg["install_date"]) or "—") if value)
+        display = display_name_of(pkg)
         basic = [
             "<b><big>%s</big></b> <span foreground='#888888'>%s</span>"
-            % (esc(pkg["name"]), esc(pkg["version"])),
+            % (esc(display), esc(pkg["version"])),
+        ]
+        if display != pkg["name"]:
+            basic.append("<span foreground='#888888'>包名：%s</span>" % esc(pkg["name"]))
+        basic += [
             esc(pkg["desc"]) or "（无描述）",
             "<span foreground='#888888'>%s</span>" % meta,
         ]
@@ -627,7 +640,7 @@ class Window(Gtk.ApplicationWindow):
             return
         if column_id == COL_NAME:
             column = self.col_name
-            header = "包名"
+            header = "名称"
             values = [pkg["name"] for pkg in self.model.visible_packages()]
             extra = self.icons.size + px(44)
         else:
