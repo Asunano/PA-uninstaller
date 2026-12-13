@@ -10,7 +10,8 @@ from ..core.format import format_date, human_size, parse_size, split_names
 from ..core.paths import CACHE_HOME, DB_CACHE_FILE, DB_CACHE_VERSION
 from ..core.tools import _tool
 from .base import (PackageBackend, RemoveOption, apply_display_names,
-                   normalize_package, pick_display_name, select_display_name)
+                   choose_desktop_entry, normalize_package, pick_display_name,
+                   select_display_name)
 
 PACMAN = _tool("pacman", "/usr/bin/pacman")
 LOCAL_DB = "/var/lib/pacman/local"
@@ -234,7 +235,10 @@ def _scan_local_db_uncached(entries):
     for name, entries in desktops.items():
         apps = [(base, info) for base, info in entries if _is_desktop_app(info)]
         chosen = apps or entries
-        for _base, info in chosen:
+        # 图标与显示名都取「主入口」，避免拿到 WPS 表格之类的子组件图标
+        main = choose_desktop_entry(name, chosen) if chosen else None
+        icon_source = [main] if main else chosen
+        for _base, info in icon_source:
             if info.get("Icon"):
                 icons[name] = info["Icon"]
                 break

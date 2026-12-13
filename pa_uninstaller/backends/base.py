@@ -132,22 +132,30 @@ def pick_display_name(info: dict) -> str:
 
 APP_SUFFIXES = ("-bin", "-git", "-stable", "-beta", "-appimage", "-electron", "-desktop")
 
+# 一个包常带多个 .desktop（WPS 的文字/表格/演示/PDF…）。这些词出现在名字里
+# 说明是子组件，挑主入口时要排除。
+SUBAPP_KEYWORDS = (
+    "writer", "spreadsheet", "presentation", "pdf", "flow", "mind",
+    "文字", "表格", "演示", "文档", "流程图", "脑图",
+)
 
-def select_display_name(package: str, entries) -> str:
-    """entries 是 [(desktop 文件名去后缀, info)]；返回该包的主显示名，拿不准就返回空串。
 
-    一个包常带多个 .desktop（例如 WPS 的文字/表格/演示），盲取第一个会出现
-    “WPS PDF” 这种误导性名字，所以只在能确认主入口时才采用。
+def _looks_like_subapp(info: dict) -> bool:
+    name = (pick_display_name(info) or info.get("Name") or "").lower()
+    return any(keyword in name for keyword in SUBAPP_KEYWORDS)
+
+
+def choose_desktop_entry(package: str, entries):
+    """在同一个包的多个 .desktop 里挑主入口，返回 (basename, info) 或 None。
+
+    顺序：同名 → 去后缀同名 → 排除子组件后只剩一个 → 放弃（调用方回退到包名）。
     """
     if not entries:
-        return ""
-
-    def name_of(info):
-        return pick_display_name(info) or (info.get("Name") or "").strip()
+        return None
 
     for base, info in entries:
         if base == package:
-            return name_of(info)
+            return base, info
 
     stripped = package
     for suffix in APP_SUFFIXES:
@@ -156,11 +164,23 @@ def select_display_name(package: str, entries) -> str:
             break
     for base, info in entries:
         if base == stripped:
-            return name_of(info)
+            return base, info
 
+    mains = [(base, info) for base, info in entries if not _looks_like_subapp(info)]
+    if len(mains) == 1:
+        return mains[0]
     if len(entries) == 1:
-        return name_of(entries[0][1])
-    return ""
+        return entries[0]
+    return None
+
+
+def select_display_name(package: str, entries) -> str:
+    """entries 是 [(desktop 文件名去后缀, info)]；返回该包的主显示名，拿不准返回空串。"""
+    chosen = choose_desktop_entry(package, entries)
+    if chosen is None:
+        return ""
+    info = chosen[1]
+    return pick_display_name(info) or (info.get("Name") or "").strip()
 
 
 def apply_display_names(packages, names):

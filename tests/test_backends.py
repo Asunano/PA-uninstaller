@@ -103,7 +103,7 @@ class DisplayNameTests(unittest.TestCase):
         ]
         self.assertEqual(select_display_name("wechat-desktop", entries), "微信")
 
-    def test_ambiguous_package_stays_unrenamed(self):
+    def test_picks_main_entry_among_subapps(self):
         from pa_uninstaller.backends.base import select_display_name
 
         entries = [
@@ -111,7 +111,8 @@ class DisplayNameTests(unittest.TestCase):
             ("wps-office-pdf", {"Name": "WPS PDF"}),
             ("wps-office-prometheus", {"Name": "WPS Office"}),
         ]
-        self.assertEqual(select_display_name("wps-office-cn", entries), "")
+        # 排除子组件后只剩 WPS Office，应取它而不是回退到包名
+        self.assertEqual(select_display_name("wps-office-cn", entries), "WPS Office")
 
     def test_normalize_uses_display_name_for_sort(self):
         from pa_uninstaller.backends.base import normalize_package
@@ -119,3 +120,34 @@ class DisplayNameTests(unittest.TestCase):
         pkg = normalize_package({"name": "wechat-bin", "display_name": "微信", "size": 0})
         self.assertEqual(pkg["sort_keys"][0], "微信")
         self.assertIn("微信", pkg["search_text"])
+
+
+class DesktopEntryChoiceTests(unittest.TestCase):
+    """一个包带多个 .desktop 时，主入口（WPS 这类）要挑对。"""
+
+    WPS_ENTRIES = [
+        ("wps-office-et", {"Name": "WPS Spreadsheets", "Name[zh_CN]": "WPS 表格", "Icon": "et"}),
+        ("wps-office-pdf", {"Name": "WPS PDF", "Icon": "pdf"}),
+        ("wps-office-prometheus", {"Name": "WPS Office", "Name[zh_CN]": "WPS Office",
+                                   "Icon": "prometheus"}),
+        ("wps-office-wpp", {"Name": "WPS Presentation", "Icon": "wpp"}),
+        ("wps-office-wps", {"Name": "WPS Writer", "Name[zh_CN]": "WPS 文字", "Icon": "wps"}),
+    ]
+
+    def test_subapps_are_skipped(self):
+        from pa_uninstaller.backends.base import choose_desktop_entry
+
+        base, info = choose_desktop_entry("wps-office-cn", self.WPS_ENTRIES)
+        self.assertEqual(base, "wps-office-prometheus")
+        self.assertEqual(info["Icon"], "prometheus")
+
+    def test_display_name_matches_main_entry(self):
+        from pa_uninstaller.backends.base import select_display_name
+
+        self.assertEqual(select_display_name("wps-office-cn", self.WPS_ENTRIES), "WPS Office")
+
+    def test_all_subapps_returns_none(self):
+        from pa_uninstaller.backends.base import choose_desktop_entry
+
+        entries = [("a", {"Name": "WPS Writer"}), ("b", {"Name": "WPS PDF"})]
+        self.assertIsNone(choose_desktop_entry("wps-office-cn", entries))

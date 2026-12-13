@@ -448,23 +448,25 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 详情
 
-    ANIM_MS = 190
+    ANIM_MS = 220
 
     def _animate_sizes(self, start, end, on_done=None):
-        """用 QTimer 逐帧补间 QSplitter 尺寸。
+        """QTimer 逐帧补间 QSplitter 尺寸（不用 QVariantAnimation，见下方说明）。
 
-        这里刻意不用 QVariantAnimation：当前 PyQt5/Qt5 组合下，它的
-        valueChanged(QVariant) 会在事件分发里触发 Qt 断言，直接 abort
-        （1.6.1「点应用就闪退」就是这个原因）。QTimer 版本实测稳定。
+        smooth 的几个关键点：
+        * PreciseTimer：默认粗定时器会把 16ms 合并成 30ms 以上，看着就卡；
+        * 8ms 步长：动作分摊得更细，视觉上是滑动而不是跳格。
         """
         if self._split_timer is not None:
             self._split_timer.stop()
             self._split_timer = None
 
-        steps = max(1, int(self.ANIM_MS / 16))
+        interval = 8
+        steps = max(1, int(self.ANIM_MS / interval))
         state = {"i": 0}
         timer = QTimer(self)
-        timer.setInterval(16)
+        timer.setTimerType(Qt.PreciseTimer)
+        timer.setInterval(interval)
 
         def tick():
             state["i"] += 1
@@ -492,9 +494,13 @@ class Uninstaller(QMainWindow):
             return
         height = self._details_target_height()
         total = max(self.splitter.height(), px(500))
+        # 先以 0 高度显示：详情内容的首次布局/绘制会吃一帧，把它放在动画之前，
+        # 动画本身就不会有起始卡顿。
+        self.splitter.setSizes([total, 0])
         self.details_panel.setVisible(True)
-        self._animate_sizes([total, 0], [total - height, height],
-                            self._keep_selection_visible)
+        QTimer.singleShot(
+            0, lambda: self._animate_sizes([total, 0], [total - height, height],
+                                           self._keep_selection_visible))
 
     def _keep_selection_visible(self):
         """展开/收起详情后，让选中行仍在可视区域内，并且保持高亮。"""
