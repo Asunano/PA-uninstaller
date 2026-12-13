@@ -351,8 +351,8 @@ class Window(Gtk.ApplicationWindow):
         position = allocation.height - desired
         self.paned.set_position(max(px(100), min(position, allocation.height - px(120))))
 
-    ANIM_STEPS = 12
-    ANIM_INTERVAL = 15     # ms
+    ANIM_STEPS = 20
+    ANIM_INTERVAL = 10     # ms（≈60fps）
 
     def _animate_paned(self, start, end, on_done=None):
         """把分栏位置从 start 补间到 end（ease-out）；重复调用只保留最后一次。"""

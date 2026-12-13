@@ -9,6 +9,7 @@ from PyQt5.QtCore import (QEasingCurve, QSettings, QSize, Qt, QTimer, QUrl,
                           QVariantAnimation)
 from PyQt5.QtGui import QDesktopServices, QFontMetrics, QIcon, QKeySequence
 from PyQt5.QtWidgets import (
+    QWIDGETSIZE_MAX,
     QAbstractItemView,
     QApplication,
     QCheckBox,
@@ -449,19 +450,26 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 详情
 
-    ANIM_MS = 180
+    ANIM_MS = 200
 
-    def _animate_sizes(self, start, end, on_done=None):
-        """分栏尺寸补间；动画对象挂在 self 上，避免被回收。"""
+    def _animate_details_height(self, start, end, on_done=None):
+        """只改详情面板的 maximumHeight，让 QSplitter 自己重排。
+
+        直接反复 setSizes 会让整个视图每帧重排一次（1694 行表格跟着抖动），
+        改高度则只影响面板自身，动画明显更顺。
+        """
+        if self._split_anim is not None:
+            self._split_anim.stop()
         anim = QVariantAnimation(self)
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
+        anim.setStartValue(float(start))
+        anim.setEndValue(float(end))
         anim.setDuration(self.ANIM_MS)
+        anim.setUpdateInterval(16)          # 默认 40ms/帧太卡
         anim.setEasingCurve(QEasingCurve.OutCubic)
 
         def apply(value):
-            sizes = [int(round(s + (e - s) * value)) for s, e in zip(start, end)]
-            self.splitter.setSizes(sizes)
+            self.details_panel.setMaximumHeight(max(0, int(value)))
+            self.details_panel.setMinimumHeight(0)
 
         anim.valueChanged.connect(apply)
         if on_done is not None:
@@ -469,15 +477,27 @@ class Uninstaller(QMainWindow):
         self._split_anim = anim
         anim.start()
 
+    def _details_target_height(self):
+        total = max(self.splitter.height(), px(500))
+        return max(px(96), min(self._details_height, total - px(260)))
+
     def _show_details_panel(self):
         if self.details_panel.isVisible():
             return
-        total = max(self.splitter.height(), px(500))
-        height = max(px(96), min(self._details_height, total - px(260)))
+        height = self._details_target_height()
+        self.details_panel.setMinimumHeight(0)
+        self.details_panel.setMaximumHeight(0)
         self.details_panel.setVisible(True)
         self.apply_responsive()
-        # 从 0 高度展开，带一点缓动，避免列表“跳”一下
-        self._animate_sizes([total, 0], [total - height, height])
+        self._animate_details_height(0, height, self._finish_details_anim)
+
+    def _finish_details_anim(self):
+        # 动画结束后解除高度上限（否则用户拖不动分隔条），并把尺寸钉在目标值
+        height = self._details_target_height()
+        total = max(self.splitter.height(), px(500))
+        self.details_panel.setMaximumHeight(QWIDGETSIZE_MAX)
+        self.splitter.setSizes([max(0, total - height), height])
+        self._keep_selection_visible()
 
     def _keep_selection_visible(self):
         """展开/收起详情后，让选中行仍在可视区域内，并且保持高亮。"""
@@ -491,14 +511,15 @@ class Uninstaller(QMainWindow):
         sizes = self.splitter.sizes()
         if sizes and sizes[1] > 0:
             self._details_height = sizes[1]
-        total = max(self.splitter.height(), px(500))
+        current = sizes[1] if len(sizes) > 1 else self._details_target_height()
 
         def finish():
             self.details_panel.setVisible(False)
+            self.details_panel.setMaximumHeight(QWIDGETSIZE_MAX)
             self.apply_responsive()
 
         if animate and self.details_panel.isVisible():
-            self._animate_sizes(sizes or [total, 0], [total, 0], finish)
+            self._animate_details_height(current, 0, finish)
         else:
             finish()
         if clear:

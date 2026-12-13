@@ -70,10 +70,23 @@ if [ -n "$ui_arg" ]; then
     printf '%s\n' "${ui_arg#--ui=}" > "$HOME/.config/pa-uninstaller/ui"
 fi
 
-# 应用图标（菜单/任务栏用）
-icon_dir="$HOME/.local/share/icons/hicolor/256x256/apps"
-mkdir -p "$icon_dir"
-cp -f "$src_dir/pa_uninstaller/assets/app-icon.png" "$icon_dir/pa-uninstaller.png"
+# 应用图标（菜单/任务栏用）：按常用尺寸各生成一份，小图标才清晰
+if command -v rsvg-convert >/dev/null 2>&1; then
+    for size in 16 22 24 32 48 64 128 256; do
+        icon_dir="$HOME/.local/share/icons/hicolor/${size}x${size}/apps"
+        mkdir -p "$icon_dir"
+        rsvg-convert -w "$size" -h "$size" \
+            -o "$icon_dir/pa-uninstaller.png" "$src_dir/assets/app-icon.svg" 2>/dev/null \
+            || cp -f "$src_dir/pa_uninstaller/assets/app-icon.png" "$icon_dir/pa-uninstaller.png"
+    done
+else
+    icon_dir="$HOME/.local/share/icons/hicolor/256x256/apps"
+    mkdir -p "$icon_dir"
+    cp -f "$src_dir/pa_uninstaller/assets/app-icon.png" "$icon_dir/pa-uninstaller.png"
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
 
 # 应用菜单入口（Exec 指向启动器）
 sed "s|^Exec=.*|Exec=$bin_dir/pa-uninstaller|" \

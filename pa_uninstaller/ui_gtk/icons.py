@@ -82,26 +82,33 @@ def app_icon(size=64):
     ctx.set_source_rgb(0.13, 0.45, 0.85)
     ctx.fill()
 
-    left, right = size * 0.24, size * 0.76
-    top, bottom = size * 0.30, size * 0.72
-    lid = size * 0.10
+    # 白色垃圾桶 + ×（与 assets/app-icon.svg 同款）
+    u = size / 24.0 * 0.82
+    ox, oy = size * 0.5 - 12 * u, size * 0.5 - 12 * u
     ctx.set_source_rgb(1, 1, 1)
-    ctx.rectangle(left, top + lid, right - left, bottom - top - lid)
-    ctx.fill()
-    ctx.set_source_rgb(0.86, 0.91, 0.98)
-    ctx.rectangle(left, top, right - left, lid)
-    ctx.fill()
-    ctx.set_source_rgba(0.13, 0.45, 0.85, 0.85)
-    ctx.rectangle(size * 0.46, top, size * 0.08, bottom - top)
-    ctx.fill()
+    ctx.set_line_width(max(1.0, 1.9 * u))
+    ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+    ctx.set_line_join(cairo.LINE_JOIN_ROUND)
 
-    cx, cy, r = size * 0.74, size * 0.76, size * 0.17
-    ctx.arc(cx, cy, r, 0, 2 * math.pi)
-    ctx.set_source_rgb(0.85, 0.20, 0.20)
-    ctx.fill()
-    ctx.set_source_rgb(1, 1, 1)
-    ctx.rectangle(cx - r * 0.55, cy - r * 0.12, r * 1.1, r * 0.24)
-    ctx.fill()
+    def p(x, y):
+        return ox + x * u, oy + y * u
+
+    ctx.move_to(*p(4, 7)); ctx.line_to(*p(20, 7)); ctx.stroke()
+    ctx.move_to(*p(5, 7)); ctx.line_to(*p(6, 19))
+    ctx.curve_to(*p(6, 21), *p(7, 22), *p(8, 22))
+    ctx.line_to(*p(16, 22))
+    ctx.curve_to(*p(17, 22), *p(18, 21), *p(18, 19))
+    ctx.line_to(*p(19, 7))
+    ctx.stroke()
+    ctx.move_to(*p(9, 7)); ctx.line_to(*p(9, 4))
+    ctx.curve_to(*p(9, 3), *p(10, 3), *p(10, 3))
+    ctx.line_to(*p(14, 3))
+    ctx.curve_to(*p(15, 3), *p(15, 3), *p(15, 4))
+    ctx.line_to(*p(15, 7))
+    ctx.stroke()
+    ctx.move_to(*p(10, 12)); ctx.line_to(*p(14, 16))
+    ctx.move_to(*p(14, 12)); ctx.line_to(*p(10, 16))
+    ctx.stroke()
 
     return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
 
