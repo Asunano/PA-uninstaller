@@ -339,32 +339,93 @@ class Window(Gtk.ApplicationWindow):
         return button
 
     def _fit_details(self, _widget, allocation):
-        """详情在底部，高度约 px(220)；列表至少保留 px(160)。"""
+        """详情在底部；动画进行时不干预，窗口高度没变也不重排，避免和补间打架。"""
         if allocation.height <= 0 or not self.details_box.get_visible():
             return
+        if getattr(self, "_animating", False):
+            return
+        if getattr(self, "_last_alloc_h", None) == allocation.height:
+            return
+        self._last_alloc_h = allocation.height
         desired = getattr(self, "_details_height", px(150))
         position = allocation.height - desired
         self.paned.set_position(max(px(100), min(position, allocation.height - px(120))))
+
+    ANIM_STEPS = 12
+    ANIM_INTERVAL = 15     # ms
+
+    def _animate_paned(self, start, end, on_done=None):
+        """把分栏位置从 start 补间到 end（ease-out）；重复调用只保留最后一次。"""
+        source = getattr(self, "_anim_source", 0)
+        if source:
+            GLib.source_remove(source)
+            self._anim_source = 0
+        state = {"step": 0}
+
+        def step():
+            state["step"] += 1
+            t = min(1.0, state["step"] / float(self.ANIM_STEPS))
+            eased = 1 - (1 - t) ** 3               # ease-out cubic
+            self.paned.set_position(int(round(start + (end - start) * eased)))
+            if t >= 1.0:
+                self._anim_source = 0
+                if on_done is not None:
+                    on_done()
+                return False
+            return True
+
+        self._anim_source = GLib.timeout_add(self.ANIM_INTERVAL, step)
+
+    def _scroll_selection_into_view(self):
+        """详情展开后列表可视区变小，把当前行滚进来，避免被面板盖住。"""
+        model, paths = self.tree.get_selection().get_selected_rows()
+        if not paths:
+            return False
+        self.tree.scroll_to_cell(paths[0], None, False, 0.5, 0.0)
+        return False
 
     def _show_details_panel(self):
         if self.details_box.get_visible():
             return
         self.details_box.set_no_show_all(False)
         self.details_box.show_all()
+        self.apply_responsive()
+        self._animating = True
+        GLib.idle_add(self._start_show_anim)
+
+    def _start_show_anim(self):
         height = self.paned.get_allocated_height()
         if height > 0:
             desired = getattr(self, "_details_height", px(150))
-            self.paned.set_position(max(px(100), height - desired))
-        self.apply_responsive()
+            target = max(px(100), height - desired)
+            self._animate_paned(height, target, self._after_show_anim)
+        else:
+            self._animating = False
+        return False
+
+    def _after_show_anim(self):
+        self._animating = False
+        # 焦点还给列表，否则选中行会变成主题的“非活动”配色，看着像没选中
+        self.tree.grab_focus()
+        GLib.idle_add(self._scroll_selection_into_view)
 
     def hide_details(self, clear=True):
         """关闭底部详情；默认同时取消选中，避免点同一行时又被弹出来。"""
         height = self.paned.get_allocated_height()
         if self.details_box.get_visible() and height > 0:
             self._details_height = max(px(96), height - self.paned.get_position())
-        self.details_box.hide()
-        self.details_box.set_no_show_all(True)
-        self.apply_responsive()
+
+        def finish():
+            self.details_box.hide()
+            self.details_box.set_no_show_all(True)
+            self.apply_responsive()
+
+        if self.details_box.get_visible() and height > 0:
+            self._animating = True
+            self._animate_paned(self.paned.get_position(), height,
+                                lambda: (setattr(self, "_animating", False), finish()))
+        else:
+            finish()
         if clear:
             self.tree.get_selection().unselect_all()
             self._anchor_name = None

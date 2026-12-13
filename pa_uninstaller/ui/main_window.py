@@ -5,7 +5,8 @@ import html
 import os
 import shlex
 
-from PyQt5.QtCore import QSettings, QSize, Qt, QTimer, QUrl
+from PyQt5.QtCore import (QEasingCurve, QSettings, QSize, Qt, QTimer, QUrl,
+                          QVariantAnimation)
 from PyQt5.QtGui import QDesktopServices, QFontMetrics, QIcon, QKeySequence
 from PyQt5.QtWidgets import (
     QAbstractItemView,
@@ -213,6 +214,8 @@ class Uninstaller(QMainWindow):
         panel_layout.addLayout(details_columns, 1)
 
         self._details_height = px(150)
+        self._table_had_focus = False
+        self._split_anim = None
         self.details_panel.setVisible(False)
         splitter.addWidget(self.details_panel)
 
@@ -446,30 +449,68 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 详情
 
+    ANIM_MS = 180
+
+    def _animate_sizes(self, start, end, on_done=None):
+        """分栏尺寸补间；动画对象挂在 self 上，避免被回收。"""
+        anim = QVariantAnimation(self)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setDuration(self.ANIM_MS)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+
+        def apply(value):
+            sizes = [int(round(s + (e - s) * value)) for s, e in zip(start, end)]
+            self.splitter.setSizes(sizes)
+
+        anim.valueChanged.connect(apply)
+        if on_done is not None:
+            anim.finished.connect(on_done)
+        self._split_anim = anim
+        anim.start()
+
     def _show_details_panel(self):
         if self.details_panel.isVisible():
             return
-        self.details_panel.setVisible(True)
         total = max(self.splitter.height(), px(500))
         height = max(px(96), min(self._details_height, total - px(260)))
-        self.splitter.setSizes([total - height, height])
+        self.details_panel.setVisible(True)
         self.apply_responsive()
+        # 从 0 高度展开，带一点缓动，避免列表“跳”一下
+        self._animate_sizes([total, 0], [total - height, height])
 
-    def hide_details(self, clear=True):
+    def _keep_selection_visible(self):
+        """展开/收起详情后，让选中行仍在可视区域内，并且保持高亮。"""
+        current = self.table.currentIndex()
+        if current.isValid():
+            self.table.scrollTo(current, QAbstractItemView.EnsureVisible)
+        if self._table_had_focus:
+            self.table.setFocus(Qt.OtherFocusReason)
+
+    def hide_details(self, clear=True, animate=True):
         sizes = self.splitter.sizes()
         if sizes and sizes[1] > 0:
             self._details_height = sizes[1]
-        self.details_panel.setVisible(False)
+        total = max(self.splitter.height(), px(500))
+
+        def finish():
+            self.details_panel.setVisible(False)
+            self.apply_responsive()
+
+        if animate and self.details_panel.isVisible():
+            self._animate_sizes(sizes or [total, 0], [total, 0], finish)
+        else:
+            finish()
         if clear:
             self.table.clearSelection()
             self.table.setCurrentIndex(self.model.index(-1, -1))
         self.show_placeholder()
-        self.apply_responsive()
 
     def show_details(self, current, _previous):
         if not current.isValid():
             self.hide_details(clear=False)
             return
+        self._table_had_focus = self.table.hasFocus()
         self._show_details_panel()
         pkg = self.model.rows[self.proxy.mapToSource(current).row()]
 
@@ -507,6 +548,8 @@ class Uninstaller(QMainWindow):
             deps.append("<div style='color:#888'>提供：%s</div>"
                         % esc(", ".join(pkg["provides"])[:300]))
         self.details_deps.setHtml("".join(deps))
+        # 面板展开后列表可视区变小：把选中行滚进可视范围，并恢复焦点/高亮
+        QTimer.singleShot(self.ANIM_MS + 20, self._keep_selection_visible)
 
     def show_placeholder(self):
         self.details.setHtml("<div style='color:#888'>点一行查看详情；双击整行勾选。</div>")
