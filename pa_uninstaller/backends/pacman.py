@@ -333,13 +333,13 @@ class PacmanBackend(PackageBackend):
         return [
             RemoveOption("deps", "删依赖 (-Rs)",
                          "pacman 会顺带删除只被这些包依赖的包",
-                         "-Rs 顺带删除不再被需要的依赖", True),
+                         "-Rs 顺带删除不再需要的依赖", True),
             RemoveOption("config", "删配置 (-n)",
                          "默认会留 .pacsave 备份；勾选后直接删除配置文件",
-                         "-n 直接删除配置文件，不留 .pacsave 备份", False),
+                         "-n 删除配置文件，不留 .pacsave", False),
             RemoveOption("cascade", "级联 (-Rc)",
                          "连带删除依赖这些包的其他包，危险",
-                         "-Rc 连带删除依赖这些包的其他包（危险）", False),
+                         "-Rc 连带删除依赖它们的包（危险）", False),
         ]
 
     def remove_argv(self, names, options):

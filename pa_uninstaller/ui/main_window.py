@@ -85,7 +85,7 @@ class Uninstaller(QMainWindow):
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
         root.setContentsMargins(px(10), px(10), px(10), px(10))
-        root.setSpacing(px(8))
+        root.setSpacing(px(6))
 
         # ---- 顶部工具条
         bar = QHBoxLayout()
@@ -224,7 +224,7 @@ class Uninstaller(QMainWindow):
             box = QCheckBox(option.label, self)
             box.setChecked(option.default)
             box.setToolTip(option.tooltip)
-            box.setMinimumHeight(px(26))
+            box.setFixedHeight(px(22))
             self.option_boxes[option.key] = box
             options.addWidget(box)
         options.addStretch(1)
@@ -256,21 +256,21 @@ class Uninstaller(QMainWindow):
 
         hints = [option.hint for option in self.backend.remove_options() if option.hint]
         self.option_hint = QLabel("　·　".join(hints), self)
-        self.option_hint.setWordWrap(True)
-        self.option_hint.setContentsMargins(0, px(2), 0, 0)
-        self.option_hint.setStyleSheet("color: #777; font-size: %.1fpt;" % pt(8.5))
-        root.addWidget(self.option_hint)
+        self.option_hint.setContentsMargins(0, 0, 0, 0)
+        self.option_hint.setStyleSheet("color: #777; font-size: %.1fpt;" % pt(8.0))
+        self.status = QLabel("正在读取软件包列表…", self)
+        self.status.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.status.setStyleSheet("color: #777; font-size: %.1fpt;" % pt(8.0))
+        footer = QHBoxLayout()
+        footer.setSpacing(px(12))
+        footer.addWidget(self.option_hint, 1)
+        footer.addWidget(self.status, 0)
+        root.addLayout(footer)
 
         for button in (self.btn_check_all, self.btn_clear, self.btn_orphans, self.btn_remove):
-            button.setFixedHeight(px(32))
-        for box in self.option_boxes.values():
-            box.setMinimumHeight(px(26))
+            button.setFixedHeight(px(26))
         self.setStyleSheet(
-            "QCheckBox::indicator { width: %dpx; height: %dpx; }" % (px(16), px(16)))
-
-        self.status = QLabel("正在读取软件包列表…", self)
-        self.status.setMinimumHeight(px(22))
-        root.addWidget(self.status)
+            "QCheckBox::indicator { width: %dpx; height: %dpx; }" % (px(15), px(15)))
 
         QShortcut(QKeySequence("Ctrl+F"), self, self.search.setFocus)
         QShortcut(QKeySequence("Ctrl+R"), self, self.reload)

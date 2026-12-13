@@ -29,8 +29,9 @@ from .dialogs import (AboutDialog, CommandDialog, LeftoverDialog, PackageFilesDi
                       ask_confirm, manual_fallback)
 from .icons import IconResolver, app_icon, glyph_icon, tabler_refresh
 from .renderers import CheckRenderer
-from .model import (COL_CHECK, COL_DATE, COL_DESC, COL_ICON, COL_KIND, COL_KIND_DIM,
-                    COL_NAME, COL_PKG, COL_SIZE, COL_VERSION, MODE_DESKTOP, PackageStore)
+from .model import (
+    COL_CHECK, COL_DATE, COL_DESC, COL_ICON, COL_KIND, COL_KIND_DIM,
+    COL_NAME, COL_PKG, COL_SIZE, COL_VERSION, MODE_DESKTOP, PackageStore)
 
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME",
                                          os.path.expanduser("~/.config")), "pa-uninstaller")
@@ -105,11 +106,12 @@ class Window(Gtk.ApplicationWindow):
             self.set_icon(icon)
         self._apply_css()
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(8))
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
         root.set_border_width(px(10))
         self.add(root)
 
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
+        bar.get_style_context().add_class("toolbar")
         self.search = Gtk.SearchEntry()
         self.search.set_placeholder_text("搜索包名或描述（Ctrl+F）")
         self.search.connect("search-changed", self.on_search_changed)
@@ -186,10 +188,11 @@ class Window(Gtk.ApplicationWindow):
         self.paned.connect("size-allocate", self._fit_details)
 
         # ---- 底部操作区
-        options = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(10))
+        options = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         self.option_boxes = {}
         for option in self.backend.remove_options():
             box = Gtk.CheckButton(label=option.label)
+            box.get_style_context().add_class("compact")
             box.set_active(option.default)
             box.set_tooltip_text(option.tooltip)
             box.connect("toggled", lambda *_: self.refresh_status())
@@ -198,36 +201,48 @@ class Window(Gtk.ApplicationWindow):
         options.pack_start(Gtk.Box(), True, True, 0)
 
         self.btn_check_all = Gtk.Button(label="全选")
+        self.btn_check_all.get_style_context().add_class("compact")
         self.btn_check_all.set_tooltip_text("勾选当前筛选出来的所有包")
         self.btn_check_all.connect("clicked", lambda *_: self.set_all_checked(True))
         options.pack_start(self.btn_check_all, False, False, 0)
         self.btn_clear = Gtk.Button(label="清空")
+        self.btn_clear.get_style_context().add_class("compact")
         self.btn_clear.set_tooltip_text("清空所有勾选（含当前筛选之外的）")
         self.btn_clear.connect("clicked", lambda *_: self.set_all_checked(False, only_visible=False))
         options.pack_start(self.btn_clear, False, False, 0)
         self.btn_orphans = Gtk.Button(label="孤儿包")
+        self.btn_orphans.get_style_context().add_class("compact")
         self.btn_orphans.set_tooltip_text("删除没有任何包依赖、也不是你自己显式安装的残留包")
         self.btn_orphans.connect("clicked", lambda *_: self.clean_orphans())
         options.pack_start(self.btn_orphans, False, False, 0)
         self.btn_remove = Gtk.Button(label="卸载选中")
+        self.btn_remove.get_style_context().add_class("compact")
         self.btn_remove.set_sensitive(False)
         self.btn_remove.set_tooltip_text("卸载已勾选的包（Ctrl+Enter）")
         self.btn_remove.get_style_context().add_class("destructive-action")
         self.btn_remove.connect("clicked", lambda *_: self.remove_selected())
         options.pack_start(self.btn_remove, False, False, 0)
+        for widget in (self.btn_check_all, self.btn_clear, self.btn_orphans, self.btn_remove):
+            widget.set_size_request(-1, px(26))
+        for widget in self.option_boxes.values():
+            widget.set_size_request(-1, px(22))
         root.pack_start(options, False, False, 0)
 
-        hints = [option.hint for option in self.backend.remove_options() if option.hint]
-        self.option_hint = Gtk.Label(label="　·　".join(hints))
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(12))
+        self.option_hint = Gtk.Label(label="　·　".join(
+            option.hint for option in self.backend.remove_options() if option.hint))
         self.option_hint.set_xalign(0)
-        self.option_hint.set_line_wrap(True)
+        self.option_hint.set_ellipsize(Pango.EllipsizeMode.END)
         self.option_hint.get_style_context().add_class("dim-label")
-        root.pack_start(self.option_hint, False, False, 0)
+        self.option_hint.get_style_context().add_class("option-hint")
+        footer.pack_start(self.option_hint, True, True, 0)
 
         self.status = Gtk.Label(label="正在读取软件包列表…")
-        self.status.set_xalign(0)
+        self.status.set_xalign(1)
         self.status.get_style_context().add_class("dim-label")
-        root.pack_start(self.status, False, False, 0)
+        self.status.get_style_context().add_class("option-hint")
+        footer.pack_end(self.status, False, False, 0)
+        root.pack_start(footer, False, False, 0)
 
         self._install_accels()
         self.connect("size-allocate", self.on_resize)
@@ -245,16 +260,32 @@ class Window(Gtk.ApplicationWindow):
         css = ("""
         label.dim-label { opacity: 0.62; }
         window { font-size: %.1fpt; }
-        button { min-height: %dpx; padding-left: %dpx; padding-right: %dpx; }
-        entry { min-height: %dpx; }
+        button { min-height: %dpx; padding: %dpx %dpx; }
+        .toolbar button { min-height: %dpx; padding: %dpx %dpx; }
+        button.compact { min-height: %dpx; padding: %dpx %dpx; }
+        entry { min-height: %dpx; padding: %dpx %dpx; }
         combobox button { min-height: %dpx; }
         treeview.view { padding-top: 0; padding-bottom: 0; }
         treeview header button { padding-left: %dpx; padding-right: %dpx; }
-        """ % (pt(10.0), px(32), px(10), px(10), px(32), px(32), px(8), px(18))).encode()
+        checkbutton.compact { min-height: %dpx; padding: 0; }
+        checkbutton.compact label { font-size: %.1fpt; }
+        label.option-hint { font-size: %.1fpt; padding: 0; border: none; }
+        """ % (pt(10.0),
+               px(22), px(2), px(8),            # button
+               px(26), px(2), px(10),           # .toolbar button
+               px(22), px(2), px(8),            # button.compact
+               px(26), px(2), px(8),            # entry
+               px(22),                          # combobox button
+               px(8), px(18),                   # header padding
+               px(16),                          # checkbutton.compact
+               pt(9.0), pt(7.5))).encode()      # 字体
         provider = Gtk.CssProvider()
         try:
             provider.load_from_data(css)
-            self.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            screen = Gdk.Screen.get_default()
+            if screen is not None:
+                Gtk.StyleContext.add_provider_for_screen(
+                    screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         except Exception:  # noqa: BLE001 - 主题太老就算了
             pass
 
@@ -300,6 +331,10 @@ class Window(Gtk.ApplicationWindow):
         box.pack_start(Gtk.Label(label=label), False, False, 0)
         button.add(box)
         button.set_tooltip_text(tooltip)
+        box.set_size_request(-1, px(22))
+        label_widget = box.get_children()[-1]
+        label_widget.set_size_request(-1, px(20))
+        button.set_size_request(-1, px(30))
         button.connect("clicked", callback)
         return button
 
@@ -434,7 +469,7 @@ class Window(Gtk.ApplicationWindow):
         self.model.set_packages(packages)
         self._row_path = {}
         for index, row in enumerate(self.model.store):
-            self._row_path[row[COL_NAME]] = index
+            self._row_path[row[COL_PKG]["name"]] = index
         self.apply_filter()
         self.refresh_status()
         self.autofit_column(COL_NAME)
