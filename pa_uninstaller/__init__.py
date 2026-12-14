@@ -8,7 +8,7 @@
 """
 
 APP_NAME = "PA-uninstaller"
-APP_VERSION = "1.6.4"
+APP_VERSION = "1.7.0"
 REPO_OWNER = "Asunano"
 REPO_NAME = "PA-uninstaller"
 REPO_URL = "https://github.com/Asunano/PA-uninstaller"

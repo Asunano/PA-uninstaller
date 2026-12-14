@@ -34,6 +34,7 @@ from ..backends import detect_backend
 from ..core.format import human_size
 from ..backends.base import display_name_of
 from ..core.fs import path_size
+from ..core import animation
 from ..core.leftovers import HOME_LEFTOVERS, SYSTEM_LEFTOVERS
 from ..core.metrics import pt, px
 from ..core.privilege import elevation, find_terminal, open_in_terminal
@@ -448,20 +449,24 @@ class Uninstaller(QMainWindow):
 
     # ------------------------------------------------------------------ 详情
 
-    ANIM_MS = 200
-
     def _animate_sizes(self, start, end, on_done=None):
-        """QTimer 逐帧补间 QSplitter 尺寸。
+        """按 core.animation 的配置补间 QSplitter 尺寸（与 GTK 共用同一套参数）。
 
-        不用 QVariantAnimation / QPropertyAnimation：这套 PyQt5 + Qt5 组合下它们
-        会在事件分发里触发 Qt 断言直接 abort。定时器 + PreciseTimer 实测稳定。
+        不用 QVariantAnimation / QPropertyAnimation：这套 PyQt5 + Qt5 组合下它们会在
+        事件分发里触发 Qt 断言直接 abort；QTimer + PreciseTimer 实测稳定。
         """
         if self._split_timer is not None:
             self._split_timer.stop()
             self._split_timer = None
 
-        interval = 8
-        steps = max(1, int(self.ANIM_MS / interval))
+        if not animation.enabled() or animation.duration_ms() <= 0:
+            self.splitter.setSizes(list(end))
+            if on_done is not None:
+                QTimer.singleShot(0, on_done)
+            return
+
+        interval = animation.interval_ms()
+        total_steps = animation.steps()
         state = {"i": 0}
         timer = QTimer(self)
         timer.setTimerType(Qt.PreciseTimer)
@@ -469,11 +474,10 @@ class Uninstaller(QMainWindow):
 
         def tick():
             state["i"] += 1
-            t = min(1.0, state["i"] / float(steps))
-            eased = 1 - (1 - t) ** 3              # ease-out cubic
+            eased = animation.eased(state["i"] / float(total_steps))
             self.splitter.setSizes(
                 [int(round(a + (b - a) * eased)) for a, b in zip(start, end)])
-            if t >= 1.0:
+            if state["i"] >= total_steps:
                 timer.stop()
                 if self._split_timer is timer:
                     self._split_timer = None

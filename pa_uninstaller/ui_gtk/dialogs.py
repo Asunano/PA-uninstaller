@@ -14,7 +14,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from .. import APP_NAME, APP_VERSION, REPO_URL, RELEASES_URL
-from ..core import ui_choice
+from ..core import animation, ui_choice
 from .icons import app_icon
 from ..core.format import human_size
 from ..core.fs import path_size
@@ -229,6 +229,17 @@ class AboutDialog(Gtk.Dialog):
         content.pack_start(link, False, False, 0)
 
         # 界面切换（紧跟在标签后面，不要被弹簧顶到最右边）
+        anim_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
+        self.anim_check = Gtk.CheckButton(label="启用过渡动画")
+        self.anim_check.set_active(animation.enabled())
+        self.anim_check.set_tooltip_text(
+            "时长 %d ms · 帧间隔 %d ms（~/.config/pa-uninstaller/animation.json）"
+            % (animation.duration_ms(), animation.interval_ms()))
+        self.anim_check.connect("toggled", self.on_anim_toggled)
+        anim_row.pack_start(Gtk.Label(label="面板动画："), False, False, 0)
+        anim_row.pack_start(self.anim_check, False, False, 0)
+        content.pack_start(anim_row, False, False, 0)
+
         ui_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         ui_row.pack_start(Gtk.Label(label="界面："), False, False, 0)
         current = Gtk.Label()
@@ -279,6 +290,12 @@ class AboutDialog(Gtk.Dialog):
 
     def _open_release(self, *_):
         self._open_url(self.release_url)
+
+    def on_anim_toggled(self, widget):
+        config = animation.set_enabled(widget.get_active())
+        widget.set_tooltip_text(
+            "时长 %d ms · 帧间隔 %d ms（~/.config/pa-uninstaller/animation.json）"
+            % (config["duration_ms"], config["interval_ms"]))
 
     def switch_ui(self, ui):
         try:

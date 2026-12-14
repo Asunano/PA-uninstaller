@@ -6,7 +6,7 @@
 import sys
 
 from .backends import detect_backend
-from .core import ui_choice
+from .core import animation, ui_choice
 from .core.format import human_size
 
 
@@ -30,7 +30,7 @@ def _run_qt(backend):
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QApplication, QMessageBox
 
-    from .core import metrics
+    from .core import animation, metrics
     from .core.metrics import ui_scale_for_screen
     from .ui.icons import app_icon
     from .ui.main_window import Uninstaller
@@ -63,6 +63,7 @@ def _run_qt(backend):
 
 def main():
     argv = sys.argv
+    animation.apply_argv(argv)          # --no-anim / --anim-ms=N 之类
     backend = detect_backend()
 
     if "--check" in argv:
@@ -71,10 +72,12 @@ def main():
             return 2
         payload = backend.fetch()
         packages = payload.get("packages", [])
-        print("backend=%s packages=%d size=%s icons=%d db=%d ui=%s"
+        anim = animation.current()
+        print("backend=%s packages=%d size=%s icons=%d db=%d ui=%s anim=%s(%dms/%dms)"
               % (backend.id, len(packages),
                  human_size(sum(pkg.get("size", 0) for pkg in packages)),
-                 len(payload.get("icons", {})), len(packages), choose_ui(argv) or "none"))
+                 len(payload.get("icons", {})), len(packages), choose_ui(argv) or "none",
+                 "on" if anim["enabled"] else "off", anim["duration_ms"], anim["interval_ms"]))
         return 0
 
     choice = choose_ui(argv)

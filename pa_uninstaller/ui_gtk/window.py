@@ -22,6 +22,7 @@ from ..backends import detect_backend
 from ..backends.base import display_name_of
 from ..core.format import human_size
 from ..core.fs import path_size
+from ..core import animation
 from ..core.leftovers import HOME_LEFTOVERS, SYSTEM_LEFTOVERS
 from ..core.metrics import pt, px, set_scale, ui_scale_for_screen
 from ..core.privilege import elevation
@@ -351,30 +352,35 @@ class Window(Gtk.ApplicationWindow):
         position = allocation.height - desired
         self.paned.set_position(max(px(100), min(position, allocation.height - px(120))))
 
-    ANIM_STEPS = 20
-    ANIM_INTERVAL = 10     # ms（≈60fps）
-
     def _animate_paned(self, start, end, on_done=None):
-        """把分栏位置从 start 补间到 end（ease-out）；重复调用只保留最后一次。"""
+        """按 core.animation 的配置补间分栏位置（与 Qt 共用时长/帧间隔/缓动）。"""
         source = getattr(self, "_anim_source", 0)
         if source:
             GLib.source_remove(source)
             self._anim_source = 0
-        state = {"step": 0}
+
+        if not animation.enabled() or animation.duration_ms() <= 0:
+            self.paned.set_position(int(end))
+            if on_done is not None:
+                on_done()
+            return
+
+        interval = animation.interval_ms()
+        total_steps = animation.steps()
+        state = {"i": 0}
 
         def step():
-            state["step"] += 1
-            t = min(1.0, state["step"] / float(self.ANIM_STEPS))
-            eased = 1 - (1 - t) ** 3               # ease-out cubic
+            state["i"] += 1
+            eased = animation.eased(state["i"] / float(total_steps))
             self.paned.set_position(int(round(start + (end - start) * eased)))
-            if t >= 1.0:
+            if state["i"] >= total_steps:
                 self._anim_source = 0
                 if on_done is not None:
                     on_done()
                 return False
             return True
 
-        self._anim_source = GLib.timeout_add(self.ANIM_INTERVAL, step)
+        self._anim_source = GLib.timeout_add(interval, step)
 
     def _scroll_selection_into_view(self):
         """详情展开后列表可视区变小，把当前行滚进来，避免被面板盖住。"""

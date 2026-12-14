@@ -219,6 +219,11 @@ Qt5 与 GTK3 都缺失时启动器会明确提示该装哪个包，而不是崩�
 
 快捷键：`Ctrl+F` 搜索、`Ctrl+R` 刷新、`Ctrl+Enter` 卸载选中。
 
+面板动画（Qt 与 GTK 共用同一套参数）：`--no-anim` 关闭、`--anim-ms=150` 改时长、
+`--anim-interval=10` 改帧间隔；持久配置在 `~/.config/pa-uninstaller/animation.json`
+（`{"enabled": true, "duration_ms": 200, "interval_ms": 8}`），「关于」页也有勾选框。
+缓动曲线固定在 `core/animation.py` 的 `ease-out-cubic`，两个前端调用同一个实现。
+
 前端选择：`--ui=qt` / `--ui=gtk` 临时指定；不带参数时读取
 `~/.config/pa-uninstaller/ui`，没有配置则自动选择（Qt 优先）。「关于」里的切换按钮会写入这份配置并重启程序。
 

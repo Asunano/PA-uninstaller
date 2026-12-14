@@ -9,6 +9,7 @@ from PyQt5.QtCore import PYQT_VERSION_STR, QT_VERSION_STR, QProcess, Qt, QUrl
 from PyQt5.QtGui import QColor, QDesktopServices, QFont, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -25,7 +26,7 @@ from PyQt5.QtWidgets import (
 from .. import APP_NAME, APP_VERSION, RELEASES_URL, REPO_URL
 from ..core.format import human_size
 from ..core.fs import path_size
-from ..core import ui_choice
+from ..core import animation, ui_choice
 from ..core.metrics import pt, px
 from ..core.privilege import elevation, find_terminal, open_in_terminal
 from ..core.tools import RM
@@ -182,6 +183,17 @@ class AboutDialog(QDialog):
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
 
+        anim_row = QHBoxLayout()
+        anim_row.addWidget(QLabel("面板动画："))
+        self.anim_check = QCheckBox("启用过渡动画", self)
+        self.anim_check.setChecked(animation.enabled())
+        self.anim_check.setToolTip("时长 %d ms · 帧间隔 %d ms（配置文件 ~/.config/pa-uninstaller/animation.json）"
+                                   % (animation.duration_ms(), animation.interval_ms()))
+        self.anim_check.toggled.connect(self.on_anim_toggled)
+        anim_row.addWidget(self.anim_check)
+        anim_row.addStretch(1)
+        layout.addLayout(anim_row)
+
         ui_row = QHBoxLayout()
         ui_row.addWidget(QLabel("界面："))
         current_label = QLabel("Qt" if self.current_ui == "qt" else "GTK")
@@ -222,6 +234,11 @@ class AboutDialog(QDialog):
         close_button.clicked.connect(self.accept)
         buttons.addWidget(close_button)
         layout.addLayout(buttons)
+
+    def on_anim_toggled(self, checked):
+        config = animation.set_enabled(checked)
+        self.anim_check.setToolTip("时长 %d ms · 帧间隔 %d ms（配置文件 ~/.config/pa-uninstaller/animation.json）"
+                                   % (config["duration_ms"], config["interval_ms"]))
 
     def switch_ui(self, ui):
         """写入配置并以另一端重启；当前进程退出。"""
